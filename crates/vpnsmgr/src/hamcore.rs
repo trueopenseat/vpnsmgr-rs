@@ -176,14 +176,18 @@ mod tests {
         assert_eq!((p, exe), (with, b"MZ".to_vec()));
     }
 
-    /// A real archive from SoftEther's `hamcorebuilder` over `src/bin/hamcore`:
-    /// `VPNSMGR_TEST_HAMCORE=<hamcore.se2> VPNSMGR_TEST_WINPCAP=<the .exe>`.
+    /// A real archive, from an official SoftEther download or SoftEther's
+    /// `hamcorebuilder` over `src/bin/hamcore`: `VPNSMGR_TEST_HAMCORE=<hamcore.se2>`,
+    /// and optionally `VPNSMGR_TEST_WINPCAP=<the .exe from src/bin/hamcore>` to
+    /// compare byte for byte.
     #[test]
     #[ignore]
     fn the_real_archive_gives_the_shipped_installer() {
         let ham = std::env::var("VPNSMGR_TEST_HAMCORE").unwrap();
-        let exe = std::fs::read(std::env::var("VPNSMGR_TEST_WINPCAP").unwrap()).unwrap();
         let (_, got) = find_winpcap_installer(&[ham.into()]).unwrap();
-        assert_eq!(got, exe);
+        match std::env::var("VPNSMGR_TEST_WINPCAP") {
+            Ok(exe) => assert_eq!(got, std::fs::read(exe).unwrap()),
+            Err(_) => assert!(got.starts_with(b"MZ") && got.len() > 100_000),
+        }
     }
 }

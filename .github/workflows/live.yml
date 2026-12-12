@@ -2,7 +2,7 @@ name: Live server tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release-check/**']
   pull_request:
   workflow_dispatch:
 
@@ -25,6 +25,38 @@ jobs:
         env:
           VPNSMGR_LIVE_PASSWORD: livepw
         run: cargo test -p vpnsmgr --test live_pages -- --ignored --nocapture
+      - name: Live easy setup test
+        env:
+          VPNSMGR_LIVE_PASSWORD: livepw
+        run: cargo test -p vpnsmgr --test live_setup -- --ignored --nocapture --test-threads=1
+
+  # The official SoftEther VPN Server for Windows: local bridges and Tagged
+  # VLAN only answer in full there, and its hamcore.se2 carries the WinPcap
+  # installer the bridge page offers.
+  live-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Rust (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: python -m pip install pefile
+      - name: Install and start the official SoftEther VPN Server
+        shell: pwsh
+        run: ./scripts/live-server-windows.ps1 "$env:RUNNER_TEMP\softether" livepw 5555
+      - name: WinPcap installer from the official hamcore.se2
+        shell: pwsh
+        env:
+          VPNSMGR_TEST_HAMCORE: ${{ runner.temp }}\softether\server\hamcore.se2
+        run: cargo test -p vpnsmgr --lib hamcore -- --ignored --nocapture
+      - name: Live API tests
+        env:
+          VPNSMGR_LIVE_PASSWORD: livepw
+        run: cargo test -p softether-api --test live -- --ignored --nocapture
+      - name: Live page tests, with local bridges and Tagged VLAN
+        env:
+          VPNSMGR_LIVE_PASSWORD: livepw
+        run: cargo test -p vpnsmgr --test live_pages -- --ignored --nocapture --test-threads=1
       - name: Live easy setup test
         env:
           VPNSMGR_LIVE_PASSWORD: livepw

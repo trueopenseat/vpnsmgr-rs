@@ -598,3 +598,114 @@ async fn every_page_loads_and_saves() {
         problems.join("\n")
     );
 }
+
+/// Windows servers only (it says so and returns elsewhere): local bridges and
+/// Tagged VLAN, which only a Windows server answers in full.
+#[tokio::test]
+#[ignore]
+async fn windows_bridge_and_tagged_vlan() {
+    let c = connect().await;
+    let info = call(&c, "GetServerInfo", &json!({})).await.unwrap();
+    let os = spec::get_str(&info, "OsProductName_str").to_string();
+    if !os.contains("Windows") {
+        println!("server runs on {os:?}, not Windows: nothing to check");
+        return;
+    }
+    println!("server runs on {os}");
+    let local = Ctx {
+        local: true,
+        ..Default::default()
+    };
+
+    // The bridge page's notice, from the server's own answer.
+    let bridges = vpnsmgr::pages::local_bridges();
+    let support = call(&c, "GetBridgeSupport", &json!({})).await.unwrap();
+    println!("GetBridgeSupport: {support}");
+    assert!(spec::get_bool(&support, "IsBridgeSupportedOs_bool"));
+    let notice = (bridges.notice.as_ref().unwrap().text)(&local, &support);
+    println!("notice: {notice:?}");
+    assert_eq!(
+        notice.as_ref().is_some_and(|n| n.winpcap),
+        spec::get_bool(&support, "IsWinPcapNeeded_bool")
+    );
+
+    // Adapters a bridge can use.
+    let eth = call(&c, "EnumEthernet", &json!({})).await.unwrap();
+    let devices = vpnsmgr::ops::rows(&eth, "EthList");
+    println!("EnumEthernet: {devices:?}");
+
+    // Tagged VLAN: answered, not refused as on other systems.
+    let vlan_page = vpnsmgr::pages::tagged_vlan();
+    let vlan = call(&c, "EnumEthVLan", &json!({}))
+        .await
+        .expect("a Windows server answers EnumEthVLan");
+    let rows = vpnsmgr::ops::rows(&vlan, vlan_page.rows);
+    println!("EnumEthVLan: {rows:?}");
+    for row in &rows {
+        for col in &vlan_page.columns {
+            for k in &col.keys {
+                assert!(!spec::get(row, k).is_null(), "Tagged VLAN rows have no {k}");
+            }
+        }
+    }
+    // Changing it rewrites the adapter's driver settings and resets it, which
+    // would cut a CI runner off; only when asked.
+    if std::env::var("VPNSMGR_LIVE_VLAN_TOGGLE").is_ok()
+        && let Some(row) = rows.iter().find(|r| spec::get_bool(r, "Support_bool"))
+    {
+        let name = spec::get_str(row, "DeviceName_str");
+        let was = spec::get_bool(row, "Enabled_bool");
+        for on in [!was, was] {
+            call(
+                &c,
+                "SetEnableEthVLan",
+                &json!({"StrValue_str": name, "IntValue_u32": on as u32}),
+            )
+            .await
+            .unwrap();
+        }
+    }
+
+    // A bridge to the first adapter: created, listed, deleted.
+    if let Some(dev) = devices.first() {
+        let dev = spec::get_str(dev, "DeviceName_str").to_string();
+        let hub = "WINBRIDGE";
+        let _ = call(&c, "DeleteHub", &json!({"HubName_str": hub})).await;
+        call(
+            &c,
+            "CreateHub",
+            &json!({"HubName_str": hub, "Online_bool": true}),
+        )
+        .await
+        .unwrap();
+        let add = json!({"HubNameLB_str": hub, "DeviceName_str": dev, "TapMode_bool": false});
+        let spec::Action::Form { form, .. } = &bridges.actions[0] else {
+            panic!("the bridge page's first action is Create")
+        };
+        println!(
+            "warning before creating: {:?}",
+            (form.confirm.unwrap())(&local, &add)
+        );
+        call(&c, "AddLocalBridge", &add).await.unwrap();
+        let list = call(&c, "EnumLocalBridge", &json!({})).await.unwrap();
+        let rows = vpnsmgr::ops::rows(&list, bridges.rows);
+        println!("EnumLocalBridge: {rows:?}");
+        let row = rows
+            .iter()
+            .find(|r| spec::get_str(r, "HubNameLB_str") == hub)
+            .expect("the new bridge is listed");
+        for col in &bridges.columns {
+            for k in &col.keys {
+                assert!(!spec::get(row, k).is_null(), "bridge rows have no {k}");
+            }
+        }
+        call(
+            &c,
+            "DeleteLocalBridge",
+            &json!({"HubNameLB_str": hub, "DeviceName_str": dev}),
+        )
+        .await
+        .unwrap();
+        let _ = call(&c, "DeleteHub", &json!({"HubName_str": hub})).await;
+    }
+}
