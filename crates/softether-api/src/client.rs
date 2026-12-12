@@ -188,6 +188,22 @@ impl Client {
         method: &str,
         params: &P,
     ) -> Result<R, ApiError> {
+        let params = serde_json::to_value(params).map_err(|e| ApiError::Protocol(e.to_string()))?;
+        match self.call_as(method, &params).await {
+            // SoftEther VPN 4.x (Stable, the official Windows builds) names
+            // these two `…Settng` and refuses the documented name as unknown.
+            Err(ApiError::Rpc { code: 33, .. }) if stable_name(method).is_some() => {
+                self.call_as(stable_name(method).unwrap(), &params).await
+            }
+            r => r,
+        }
+    }
+
+    async fn call_as<R: DeserializeOwned + Send + 'static>(
+        &self,
+        method: &str,
+        params: &Value,
+    ) -> Result<R, ApiError> {
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         let body = serde_json::json!({
             "jsonrpc": "2.0",
@@ -201,6 +217,16 @@ impl Client {
             .await
             .map_err(|e| ApiError::Protocol(e.to_string()))??;
         serde_json::from_value(value).map_err(|e| ApiError::Protocol(e.to_string()))
+    }
+}
+
+/// The name SoftEther VPN 4.x gives a method whose documented (5.x) name it
+/// does not know.
+fn stable_name(method: &str) -> Option<&'static str> {
+    match method {
+        "GetDDnsInternetSetting" => Some("GetDDnsInternetSettng"),
+        "SetDDnsInternetSetting" => Some("SetDDnsInternetSettng"),
+        _ => None,
     }
 }
 

@@ -95,9 +95,20 @@ manager follows the language of the installed build).
   tests and in the app; results checked with OpenSC's `pkcs11-tool`. Physical
   cards use the same PKCS#11 calls through their vendor's module, but none was
   available for testing.
-- WinPcap: the installer is read from an archive written by SoftEther's own
-  `HamcoreBuild` over its `src/bin/hamcore`, and compared byte for byte with
-  the shipped `winpcap_installer.exe`. Running it needs a Windows computer.
-- Tagged VLAN, licenses and the WinPcap notice need a Windows or commercial
-  server; their screens are tested with recorded answers, and on the
-  open-source Linux server the live test checks the "unsupported" answer.
+- Live servers, in CI (`.github/workflows/live.yml`): every page loads, saves
+  its own values back unchanged and runs its actions against two servers:
+  - the open-source SoftEther VPN Server built from source on Linux;
+  - the official SoftEther VPN Server 4.44 for Windows, unpacked from its
+    official installer (`scripts/softether-sfx.py`) and installed as a service
+    on a Windows runner. There the test also checks local bridge support and
+    the bridge page's notice, lists network adapters, creates and deletes a
+    local bridge, and lists adapters on the Tagged VLAN page. Turning Tagged
+    VLAN on or off resets the adapter, so CI leaves it out
+    (`VPNSMGR_LIVE_VLAN_TOGGLE` runs it).
+- WinPcap: the installer is read from the official 4.44 `hamcore.se2` (in CI,
+  and from the admin tools archive), and from an archive written by SoftEther's
+  own `HamcoreBuild`, compared byte for byte with the shipped
+  `winpcap_installer.exe`. Running it needs a server without WinPcap or the
+  SeLow driver; CI's Windows server has SeLow, so its notice stays hidden.
+- Licenses need a commercial (PacketiX) server; that screen and the WinPcap
+  notice are tested with recorded answers.

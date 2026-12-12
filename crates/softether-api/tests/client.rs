@@ -316,3 +316,49 @@ fn socks4_url() {
     };
     assert_eq!(p.url(), "socks4a://10.0.0.1:1080");
 }
+
+/// SoftEther VPN 4.x (the Stable edition, which the official Windows builds
+/// are) names two methods `…DDnsInternetSettng`; 5.x spells them out. A 4.x
+/// server answers an unknown method with error 33.
+#[tokio::test]
+async fn ddns_internet_setting_falls_back_to_the_stable_spelling() {
+    let s = mock_server(|_, req| async move {
+        match req["method"].as_str().unwrap() {
+            "GetDDnsInternetSettng" => rpc_ok(json!({"ProxyType_u32": 1})),
+            "SetDDnsInternetSettng" => rpc_ok(req["params"].clone()),
+            _ => rpc_err(33, "Unsupported."),
+        }
+    })
+    .await;
+    let c = client(cfg(s.port, Some(s.fingerprint)));
+    let got: serde_json::Value = c.call("GetDDnsInternetSetting", &json!({})).await.unwrap();
+    assert_eq!(got["ProxyType_u32"], 1);
+    let set: serde_json::Value = c
+        .call("SetDDnsInternetSetting", &json!({"ProxyType_u32": 2}))
+        .await
+        .unwrap();
+    assert_eq!(set["ProxyType_u32"], 2);
+    // Other methods are not retried under another name.
+    let err = c
+        .call::<_, serde_json::Value>("GetDDnsClientStatus", &json!({}))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ApiError::Rpc { code: 33, .. }));
+}
+
+/// A 5.x server is asked once, under the documented name.
+#[tokio::test]
+async fn ddns_internet_setting_uses_the_documented_name_first() {
+    let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let c2 = calls.clone();
+    let s = mock_server(move |_, req| {
+        c2.lock()
+            .unwrap()
+            .push(req["method"].as_str().unwrap().to_string());
+        async { rpc_ok(json!({"ProxyType_u32": 0})) }
+    })
+    .await;
+    let c = client(cfg(s.port, Some(s.fingerprint)));
+    let _: serde_json::Value = c.call("GetDDnsInternetSetting", &json!({})).await.unwrap();
+    assert_eq!(*calls.lock().unwrap(), ["GetDDnsInternetSetting"]);
+}
