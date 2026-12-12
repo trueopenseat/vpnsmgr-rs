@@ -103,8 +103,10 @@ manager follows the language of the installed build).
     on a Windows runner. There the test also checks local bridge support and
     the bridge page's notice, lists network adapters, creates and deletes a
     local bridge, and lists adapters on the Tagged VLAN page. Turning Tagged
-    VLAN on or off resets the adapter, so CI leaves it out
-    (`VPNSMGR_LIVE_VLAN_TOGGLE` runs it).
+    VLAN on or off needs an adapter whose driver supports it; the runner's
+    Hyper-V adapter (netvsc) is reported as unsupported, so CI cannot do it.
+    On a server with a supported adapter, `VPNSMGR_LIVE_VLAN_TOGGLE` runs it
+    (it resets the adapter).
 - WinPcap: the installer is read from the official 4.44 `hamcore.se2` (in CI,
   and from the admin tools archive), and from an archive written by SoftEther's
   own `HamcoreBuild`, compared byte for byte with the shipped
