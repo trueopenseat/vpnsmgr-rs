@@ -4,6 +4,7 @@ pub mod config;
 pub mod format;
 pub mod loadable;
 pub mod messages;
+pub mod pages;
 pub mod runtime;
 pub mod secrets;
 pub mod session;

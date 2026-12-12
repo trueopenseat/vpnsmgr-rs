@@ -231,7 +231,7 @@ fn parse_hex(text: &str) -> Option<Vec<u8>> {
         .chars()
         .filter(|c| !matches!(c, ' ' | '-' | ':'))
         .collect();
-    if clean.len() != stripped.len() || clean.len() % 2 != 0 {
+    if clean.len() != stripped.len() || !clean.len().is_multiple_of(2) {
         return None;
     }
     (0..clean.len())
@@ -342,11 +342,13 @@ pub fn apply(
             continue;
         }
         let text = input.text().trim();
-        if f.required && matches!(input, Input::Text(_)) && text.is_empty() {
-            if !(f.kind == FieldKind::Password && editing) {
-                errors.push((i, "Required".to_string()));
-                continue;
-            }
+        if f.required
+            && matches!(input, Input::Text(_))
+            && text.is_empty()
+            && !(f.kind == FieldKind::Password && editing)
+        {
+            errors.push((i, "Required".to_string()));
+            continue;
         }
         let value = match (&f.kind, input) {
             (FieldKind::Bool, Input::Bool(b)) => json!(b),
@@ -690,6 +692,11 @@ pub struct ArrayPage {
     /// If set, moving rows rewrites this field to 1, 2, 3… in list order.
     pub priority_key: Option<&'static str>,
     pub description: Option<&'static str>,
+    /// Optional single-item RPCs that apply at once instead of on Save:
+    /// `(method, array key)` sends `{HubName_str, <array key>: [item]}`.
+    pub add_now: Option<(&'static str, &'static str)>,
+    /// `(method, id key)` sends `{HubName_str, <id key>: item[<id key>]}`.
+    pub delete_now: Option<(&'static str, &'static str)>,
 }
 
 /// Every kind of page.
