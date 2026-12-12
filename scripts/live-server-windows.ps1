@@ -31,3 +31,4 @@ for ($i = 0; $i -lt 60; $i++) {
 if ($LASTEXITCODE) { throw 'setting the admin password failed' }
 & $cmd localhost:443 /SERVER /PASSWORD:$Password /CMD ListenerCreate $Port *> $null
 Get-Service | Where-Object Name -like 'SEVPN*' | Format-Table -AutoSize
+exit 0
