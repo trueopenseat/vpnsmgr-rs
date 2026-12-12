@@ -130,6 +130,7 @@ fn settings(
         description: None,
         actions: vec![],
         live: false,
+        validate: None,
     }
 }
 

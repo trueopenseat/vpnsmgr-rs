@@ -672,6 +672,8 @@ pub struct SettingsPage {
     /// Extra buttons (none of them need a row).
     pub actions: Vec<Action>,
     pub live: bool,
+    /// Checks the edited object before Save; `Some(message)` blocks it.
+    pub validate: Option<fn(&Value) -> Option<&'static str>>,
 }
 
 /// An array inside one object, edited locally and written back whole

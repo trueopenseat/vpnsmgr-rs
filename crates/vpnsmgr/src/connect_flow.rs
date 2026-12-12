@@ -11,11 +11,18 @@ use softether_api::ApiError;
 pub enum Outcome {
     Connected(Box<Session>),
     /// Ask for the password; `error` is set when one was just rejected.
-    AskPassword { error: Option<String> },
+    AskPassword {
+        error: Option<String>,
+    },
     /// First connection: the user decides whether to trust this certificate.
-    Trust { fingerprint: String },
+    Trust {
+        fingerprint: String,
+    },
     /// The pinned certificate does not match the one presented.
-    CertChanged { pinned: String, presented: String },
+    CertChanged {
+        pinned: String,
+        presented: String,
+    },
     Failed(String),
 }
 
@@ -49,12 +56,12 @@ pub fn remember_password(
     password: &str,
     store: &dyn SecretStore,
 ) -> Option<String> {
-    let r = if profile.save_password {
-        store.set(profile.id, password)
-    } else {
-        store.delete(profile.id)
-    };
-    r.err().map(|e| {
+    if !profile.save_password {
+        // Nothing to save; a keychain that isn't there has nothing to forget.
+        let _ = store.delete(profile.id);
+        return None;
+    }
+    store.set(profile.id, password).err().map(|e| {
         format!("The password could not be saved ({e}). You will be asked for it next time.")
     })
 }
@@ -68,7 +75,13 @@ pub fn pin(profiles: &mut Profiles, id: uuid::Uuid, fingerprint: &str) -> Option
 }
 
 /// Problems with a profile typed into the server dialog, by field.
-pub fn validate(name: &str, host: &str, port: &str, hub_admin: bool, hub: &str) -> Vec<(&'static str, &'static str)> {
+pub fn validate(
+    name: &str,
+    host: &str,
+    port: &str,
+    hub_admin: bool,
+    hub: &str,
+) -> Vec<(&'static str, &'static str)> {
     let mut e = vec![];
     if name.trim().is_empty() {
         e.push(("name", "Enter a name for this server."));
@@ -77,7 +90,10 @@ pub fn validate(name: &str, host: &str, port: &str, hub_admin: bool, hub: &str) 
     if h.is_empty() {
         e.push(("host", "Enter a host name or IP address."));
     } else if h.contains(char::is_whitespace) || h.contains('/') {
-        e.push(("host", "Enter only a host name or IP address, without spaces, scheme or path."));
+        e.push((
+            "host",
+            "Enter only a host name or IP address, without spaces, scheme or path.",
+        ));
     }
     match port.trim().parse::<u16>() {
         Ok(p) if p > 0 => {}
@@ -110,7 +126,10 @@ mod tests {
 
     #[test]
     fn classify_maps_each_error() {
-        assert!(matches!(classify(Err(ApiError::AuthFailed)), Outcome::AskPassword { error: Some(_) }));
+        assert!(matches!(
+            classify(Err(ApiError::AuthFailed)),
+            Outcome::AskPassword { error: Some(_) }
+        ));
         assert!(matches!(
             classify(Err(ApiError::UntrustedCertificate { fingerprint: "AA".into() })),
             Outcome::Trust { fingerprint } if fingerprint == "AA"
@@ -119,7 +138,9 @@ mod tests {
             classify(Err(ApiError::CertificateChanged { pinned: "A".into(), presented: "B".into() })),
             Outcome::CertChanged { pinned, presented } if pinned == "A" && presented == "B"
         ));
-        assert!(matches!(classify(Err(ApiError::Timeout)), Outcome::Failed(m) if m.contains("in time")));
+        assert!(
+            matches!(classify(Err(ApiError::Timeout)), Outcome::Failed(m) if m.contains("in time"))
+        );
     }
 
     #[test]
@@ -138,7 +159,10 @@ mod tests {
 
     #[test]
     fn broken_keychain_warns_but_does_not_fail() {
-        let p = ServerProfile::new("h");
+        let mut p = ServerProfile::new("h");
+        p.save_password = false;
+        assert_eq!(remember_password(&p, "pw", &Broken), None);
+        p.save_password = true;
         assert_eq!(saved_password(&p, &Broken), None);
         let w = remember_password(&p, "pw", &Broken).unwrap();
         assert!(w.contains("could not be saved"), "{w}");
@@ -151,7 +175,10 @@ mod tests {
         ps.upsert(p.clone());
         let pinned = pin(&mut ps, p.id, "AB:CD").unwrap();
         assert_eq!(pinned.pinned_fingerprint.as_deref(), Some("AB:CD"));
-        assert_eq!(ps.get(p.id).unwrap().pinned_fingerprint.as_deref(), Some("AB:CD"));
+        assert_eq!(
+            ps.get(p.id).unwrap().pinned_fingerprint.as_deref(),
+            Some("AB:CD")
+        );
         assert!(pin(&mut ps, Uuid::new_v4(), "x").is_none());
     }
 

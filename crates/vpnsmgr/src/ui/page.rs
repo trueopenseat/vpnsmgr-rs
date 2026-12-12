@@ -1,0 +1,638 @@
+//! One screen from `spec::Page`: a list with actions, a settings form, or an
+//! editable array.
+
+use super::actions::{self, Env};
+use super::form::FormView;
+use super::table::Rows;
+use super::{ButtonKind, Modal, ModalButton, ToastKind, toast, tool_button};
+use crate::loadable::{Loadable, RefreshPolicy};
+use crate::ops;
+use crate::spec::{Action, ArrayPage, Page, move_item};
+use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::Disableable;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::table::{DataTable, TableEvent, TableState};
+use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::*;
+use serde_json::{Value, json};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+pub struct PageView {
+    page: Page,
+    env: Env,
+    data: Loadable<Value>,
+    table: Entity<TableState<Rows>>,
+    form: Option<Entity<FormView>>,
+    /// Array pages: the items being edited and whether they differ from the server.
+    items: Vec<Value>,
+    dirty: bool,
+    last_load: Option<Instant>,
+    policy: RefreshPolicy,
+    window: AnyWindowHandle,
+    _subs: Vec<Subscription>,
+}
+
+impl PageView {
+    pub fn new(page: Page, env: Env, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let columns = match &page {
+            Page::List(p) => p.columns.clone(),
+            Page::Array(p) => p.columns.clone(),
+            Page::Settings(_) => vec![],
+        };
+        let table = cx.new(|cx| {
+            TableState::new(
+                Rows {
+                    columns,
+                    rows: vec![],
+                },
+                window,
+                cx,
+            )
+        });
+        let sub = cx.subscribe_in(&table, window, |this, _, ev: &TableEvent, window, cx| {
+            if let TableEvent::DoubleClickedRow(_) = ev {
+                this.default_action(window, cx);
+            }
+            cx.notify();
+        });
+        let mut v = PageView {
+            page,
+            env,
+            data: Loadable::Idle,
+            table,
+            form: None,
+            items: vec![],
+            dirty: false,
+            last_load: None,
+            policy: RefreshPolicy::default(),
+            window: window.window_handle(),
+            _subs: vec![sub],
+        };
+        // Actions refresh this page when they finish.
+        let weak = cx.weak_entity();
+        v.env.refresh = Rc::new(move |cx| {
+            let _ = weak.update(cx, |p, cx| p.reload(cx));
+        });
+        v.reload(cx);
+        if v.live() {
+            cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
+                    let Ok(()) = this.update(cx, |p, cx| {
+                        let loading = p.data.is_loading();
+                        if p.policy.should_refresh(
+                            p.last_load
+                                .unwrap_or(Instant::now() - Duration::from_secs(3600)),
+                            Instant::now(),
+                            true,
+                            loading,
+                        ) {
+                            p.reload(cx);
+                        }
+                    }) else {
+                        return;
+                    };
+                }
+            })
+            .detach();
+        }
+        v
+    }
+
+    fn live(&self) -> bool {
+        match &self.page {
+            Page::List(p) => p.live,
+            // Only read-only settings refresh by themselves: never reset a form being edited.
+            Page::Settings(p) => p.live && p.set.is_none(),
+            Page::Array(_) => false,
+        }
+    }
+
+    fn get_call(&self) -> (&'static str, Value) {
+        match &self.page {
+            Page::List(p) => (p.method, (p.params)(&self.env.ctx, &Value::Null)),
+            Page::Settings(p) => (p.get, (p.params)(&self.env.ctx, &Value::Null)),
+            Page::Array(p) => (p.get, (p.params)(&self.env.ctx, &Value::Null)),
+        }
+    }
+
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
+        if self.data.is_loading() {
+            return;
+        }
+        self.data.start();
+        cx.notify();
+        let (method, params) = self.get_call();
+        let client = self.env.client.clone();
+        cx.spawn(async move |this, cx| {
+            let r = ops::call(&client, method, &params).await;
+            let _ = this.update(cx, |p, cx| p.loaded(r, cx));
+        })
+        .detach();
+    }
+
+    fn loaded(&mut self, r: Result<Value, String>, cx: &mut Context<Self>) {
+        self.last_load = Some(Instant::now());
+        if let Ok(v) = &r {
+            match &self.page {
+                Page::List(p) => {
+                    let rows = ops::rows(v, p.rows);
+                    self.set_rows(rows, cx);
+                }
+                Page::Array(p) => {
+                    self.items = ops::rows(v, p.array);
+                    self.dirty = false;
+                    let rows = self.items.clone();
+                    self.set_rows(rows, cx);
+                }
+                Page::Settings(p) => {
+                    let fields = p.fields.clone();
+                    let editing = p.set.is_some();
+                    let v = v.clone();
+                    let window = self.window;
+                    let weak = cx.weak_entity();
+                    // Building inputs needs a window.
+                    cx.defer(move |cx| {
+                        let _ = window.update(cx, |_, window, cx| {
+                            let form = cx.new(|cx| FormView::new(fields, v, editing, window, cx));
+                            let _ = weak.update(cx, |p, cx| {
+                                p.form = Some(form);
+                                cx.notify();
+                            });
+                        });
+                    });
+                }
+            }
+        }
+        self.data.finish(r);
+        cx.notify();
+    }
+
+    fn set_rows(&mut self, rows: Vec<Value>, cx: &mut Context<Self>) {
+        self.table.update(cx, |t, cx| {
+            let keep = t.selected_row().filter(|r| *r < rows.len());
+            t.delegate_mut().rows = rows;
+            t.refresh(cx);
+            if let Some(r) = keep {
+                t.set_selected_row(r, cx);
+            }
+        });
+    }
+
+    fn selected(&self, cx: &App) -> Option<Value> {
+        let t = self.table.read(cx);
+        t.selected_row()
+            .and_then(|i| t.delegate().rows.get(i).cloned())
+    }
+
+    fn actions(&self) -> &[Action] {
+        match &self.page {
+            Page::List(p) => &p.actions,
+            Page::Settings(p) => &p.actions,
+            Page::Array(_) => &[],
+        }
+    }
+
+    /// Double-click: open (hubs), edit, or details, whichever the page has.
+    fn default_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Page::Array(_) = self.page {
+            self.edit_item(window, cx);
+            return;
+        }
+        let pick = self
+            .actions()
+            .iter()
+            .find(|a| matches!(a, Action::Open { .. }))
+            .or_else(|| {
+                self.actions()
+                    .iter()
+                    .find(|a| matches!(a, Action::Edit { .. }))
+            })
+            .or_else(|| {
+                self.actions().iter().find(|a| {
+                    matches!(
+                        a,
+                        Action::Details {
+                            needs_row: true,
+                            ..
+                        }
+                    )
+                })
+            })
+            .cloned();
+        if let (Some(a), Some(row)) = (pick, self.selected(cx)) {
+            actions::run(&a, &row, &self.env, window, cx);
+        }
+    }
+
+    fn save_settings(&mut self, cx: &mut Context<Self>) {
+        let Page::Settings(p) = &self.page else {
+            return;
+        };
+        let (Some(set), Some(form)) = (p.set, self.form.clone()) else {
+            return;
+        };
+        let validate = p.validate;
+        let Some(value) = form.update(cx, |f, cx| f.submit(cx)) else {
+            return;
+        };
+        if let Some(msg) = validate.and_then(|f| f(&value)) {
+            toast(&self.env.host, msg, ToastKind::Error, cx);
+            return;
+        }
+        let mut done = self.env.clone();
+        let weak = cx.weak_entity();
+        done.refresh = Rc::new(move |cx| {
+            let _ = weak.update(cx, |p, cx| {
+                p.data = Loadable::Idle;
+                p.reload(cx)
+            });
+        });
+        actions::call_then_refresh(&done, set, value, "Saved", cx);
+    }
+
+    // ----- array pages -----
+
+    fn array(&self) -> Option<&ArrayPage> {
+        match &self.page {
+            Page::Array(p) => Some(p),
+            _ => None,
+        }
+    }
+
+    fn items_changed(&mut self, select: Option<usize>, cx: &mut Context<Self>) {
+        self.dirty = true;
+        let rows = self.items.clone();
+        self.table.update(cx, |t, cx| {
+            t.delegate_mut().rows = rows;
+            t.refresh(cx);
+            if let Some(r) = select {
+                t.set_selected_row(r, cx);
+            }
+        });
+        cx.notify();
+    }
+
+    fn edit_item(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.table.read(cx).selected_row() else {
+            return;
+        };
+        self.open_item_form(Some(ix), window, cx);
+    }
+
+    fn open_item_form(&mut self, ix: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = self.array() else { return };
+        let base = match ix {
+            Some(i) => self.items[i].clone(),
+            None => p.new_item.clone(),
+        };
+        let fields = p.item_form.fields.clone();
+        let title = p.item_form.title;
+        let form = cx.new(|cx| FormView::new(fields, base, ix.is_some(), window, cx));
+        let host = self.env.host.clone();
+        let (h1, h2, f2) = (host.clone(), host.clone(), form.clone());
+        let weak = cx.weak_entity();
+        host.update(cx, |m, cx| {
+            m.open(
+                Modal {
+                    title: title.into(),
+                    content: form.into(),
+                    buttons: vec![
+                        ModalButton {
+                            label: "Cancel".into(),
+                            kind: ButtonKind::Plain,
+                            on_click: Rc::new(move |_, cx| h1.update(cx, |m, cx| m.close(cx))),
+                        },
+                        ModalButton {
+                            label: "OK".into(),
+                            kind: ButtonKind::Primary,
+                            on_click: Rc::new(move |_, cx| {
+                                let Some(v) = f2.update(cx, |f, cx| f.submit(cx)) else {
+                                    return;
+                                };
+                                h2.update(cx, |m, cx| m.close(cx));
+                                let _ = weak.update(cx, |p, cx| {
+                                    let at = match ix {
+                                        Some(i) => {
+                                            p.items[i] = v;
+                                            i
+                                        }
+                                        None => {
+                                            p.items.push(v);
+                                            p.items.len() - 1
+                                        }
+                                    };
+                                    p.items_changed(Some(at), cx);
+                                });
+                            }),
+                        },
+                    ],
+                    width: px(720.),
+                    error: None,
+                    busy: false,
+                },
+                cx,
+            )
+        });
+    }
+
+    fn delete_item(&mut self, cx: &mut Context<Self>) {
+        let Some(ix) = self.table.read(cx).selected_row() else {
+            return;
+        };
+        if ix < self.items.len() {
+            self.items.remove(ix);
+            let sel = (!self.items.is_empty()).then(|| ix.min(self.items.len() - 1));
+            self.items_changed(sel, cx);
+        }
+    }
+
+    fn move_selected(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let Some(ix) = self.table.read(cx).selected_row() else {
+            return;
+        };
+        let key = self.array().and_then(|p| p.priority_key);
+        if move_item(&mut self.items, ix, delta, key) {
+            self.items_changed(Some((ix as isize + delta) as usize), cx);
+        }
+    }
+
+    fn save_array(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = self.array() else { return };
+        let Some(base) = self.data.value().cloned() else {
+            return;
+        };
+        let mut base = base;
+        // The get result carries the hub name; make sure the set does too.
+        if let Some(o) = (p.params)(&self.env.ctx, &Value::Null).as_object() {
+            for (k, v) in o {
+                base[k] = v.clone();
+            }
+        }
+        let value = ops::with_array(&base, p.array, &self.items);
+        let set = p.set;
+        let mut env = self.env.clone();
+        let weak = cx.weak_entity();
+        env.refresh = Rc::new(move |cx| {
+            let _ = weak.update(cx, |p, cx| p.reload(cx));
+        });
+        actions::call_then_refresh(&env, set, value, "Saved", cx);
+    }
+
+    fn add_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = self.array() else { return };
+        let Some((method, arr)) = p.add_now else {
+            return;
+        };
+        let fields = p.item_form.fields.clone();
+        let base = p.new_item.clone();
+        let env = self.env.clone();
+        let hub = self.env.ctx.hub().to_string();
+        let form = cx.new(|cx| FormView::new(fields, base, false, window, cx));
+        let host = env.host.clone();
+        let (h1, f2) = (host.clone(), form.clone());
+        host.update(cx, |m, cx| {
+            m.open(
+                Modal {
+                    title: "Add rule now".into(),
+                    content: form.into(),
+                    buttons: vec![
+                        ModalButton {
+                            label: "Cancel".into(),
+                            kind: ButtonKind::Plain,
+                            on_click: Rc::new(move |_, cx| h1.update(cx, |m, cx| m.close(cx))),
+                        },
+                        ModalButton {
+                            label: "Add".into(),
+                            kind: ButtonKind::Primary,
+                            on_click: Rc::new(move |_, cx| {
+                                let Some(v) = f2.update(cx, |f, cx| f.submit(cx)) else {
+                                    return;
+                                };
+                                env.host.update(cx, |m, cx| m.close(cx));
+                                let params = json!({ "HubName_str": hub, arr: [v] });
+                                actions::call_then_refresh(&env, method, params, "Rule added", cx);
+                            }),
+                        },
+                    ],
+                    width: px(720.),
+                    error: None,
+                    busy: false,
+                },
+                cx,
+            )
+        });
+    }
+
+    fn delete_now(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = self.array() else { return };
+        let Some((method, id)) = p.delete_now else {
+            return;
+        };
+        let Some(ix) = self.table.read(cx).selected_row() else {
+            return;
+        };
+        let Some(item) = self.items.get(ix) else {
+            return;
+        };
+        let params = json!({ "HubName_str": self.env.ctx.hub(), id: item.get(id).cloned().unwrap_or_default() });
+        let env = self.env.clone();
+        super::confirm(
+            &self.env.host,
+            "Delete rule now",
+            "Delete this rule on the server immediately? Unsaved changes on this page will be lost.",
+            "Delete",
+            true,
+            Rc::new(move |_, cx| {
+                actions::call_then_refresh(&env, method, params.clone(), "Rule deleted", cx)
+            }),
+            cx,
+        );
+    }
+}
+
+impl Render for PageView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let selected = self.selected(cx);
+        let has_row = selected.is_some();
+        let description = match &self.page {
+            Page::Settings(p) => p.description,
+            Page::Array(p) => p.description,
+            Page::List(_) => None,
+        };
+
+        let header = h_flex()
+            .gap_3()
+            .items_center()
+            .child(
+                div()
+                    .text_xl()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.foreground)
+                    .child(self.page.title()),
+            )
+            .child(div().flex_1())
+            .children(self.data.is_loading().then(|| {
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child("Loading…")
+            }))
+            .child(
+                tool_button("refresh", "Refresh", !self.data.is_loading()).on_click(cx.listener(
+                    |p, _, _, cx| {
+                        if let Page::Array(_) = p.page {
+                            p.dirty = false;
+                        }
+                        p.reload(cx)
+                    },
+                )),
+            );
+
+        let mut col = v_flex().size_full().gap_3().p_4().child(header);
+        if let Some(d) = description {
+            col = col.child(div().text_sm().text_color(theme.muted_foreground).child(d));
+        }
+        if let Some(e) = self.data.error() {
+            col = col.child(
+                h_flex()
+                    .gap_3()
+                    .p_3()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(theme.danger)
+                    .text_sm()
+                    .text_color(theme.danger)
+                    .child(div().flex_1().child(e.to_string()))
+                    .child(
+                        tool_button("retry", "Retry", true)
+                            .on_click(cx.listener(|p, _, _, cx| p.reload(cx))),
+                    ),
+            );
+        }
+
+        // Toolbar of actions.
+        let mut bar = h_flex().gap_2().flex_wrap();
+        for (i, a) in self.actions().iter().enumerate() {
+            let enabled = !a.needs_row() || has_row;
+            let a2 = a.clone();
+            bar = bar.child(
+                tool_button(("act", i), a.label(), enabled).on_click(cx.listener(
+                    move |p, _, window, cx| {
+                        let row = p.selected(cx).unwrap_or(Value::Null);
+                        actions::run(&a2, &row, &p.env, window, cx);
+                    },
+                )),
+            );
+        }
+
+        match &self.page {
+            Page::List(_) => {
+                col = col.child(bar).child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .child(DataTable::new(&self.table).stripe(true).bordered(true)),
+                );
+            }
+            Page::Settings(p) => {
+                let can_save = p.set.is_some() && self.form.is_some();
+                let mut save = h_flex().gap_2();
+                if can_save {
+                    save = save.child(
+                        Button::new("save")
+                            .label("Save")
+                            .primary()
+                            .on_click(cx.listener(|p, _, _, cx| p.save_settings(cx))),
+                    );
+                }
+                col = col.child(
+                    div()
+                        .id("settings-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(
+                            v_flex()
+                                .gap_4()
+                                .max_w(px(860.))
+                                .children(self.form.clone())
+                                .child(save.child(bar)),
+                        ),
+                );
+            }
+            Page::Array(p) => {
+                let mut abar = h_flex().gap_2().flex_wrap();
+                if p.can_add_delete {
+                    abar = abar.child(
+                        tool_button("add", "Add…", true)
+                            .on_click(cx.listener(|p, _, w, cx| p.open_item_form(None, w, cx))),
+                    );
+                }
+                abar = abar.child(
+                    tool_button("edit", "Edit…", has_row)
+                        .on_click(cx.listener(|p, _, w, cx| p.edit_item(w, cx))),
+                );
+                if p.can_add_delete {
+                    abar = abar.child(
+                        tool_button("del", "Delete", has_row)
+                            .on_click(cx.listener(|p, _, _, cx| p.delete_item(cx))),
+                    );
+                }
+                if p.priority_key.is_some() {
+                    abar = abar
+                        .child(
+                            tool_button("up", "Move up", has_row)
+                                .on_click(cx.listener(|p, _, _, cx| p.move_selected(-1, cx))),
+                        )
+                        .child(
+                            tool_button("down", "Move down", has_row)
+                                .on_click(cx.listener(|p, _, _, cx| p.move_selected(1, cx))),
+                        );
+                }
+                abar = abar.child(div().flex_1());
+                if p.add_now.is_some() {
+                    abar = abar.child(
+                        tool_button("addnow", "Add now…", true)
+                            .on_click(cx.listener(|p, _, w, cx| p.add_now(w, cx))),
+                    );
+                }
+                if p.delete_now.is_some() {
+                    abar = abar.child(
+                        tool_button("delnow", "Delete now", has_row)
+                            .on_click(cx.listener(|p, _, _, cx| p.delete_now(cx))),
+                    );
+                }
+                let dirty = self.dirty;
+                let save = h_flex()
+                    .gap_3()
+                    .items_center()
+                    .child(
+                        Button::new("save")
+                            .label("Save")
+                            .primary()
+                            .disabled(!dirty || self.data.value().is_none())
+                            .on_click(cx.listener(|p, _, _, cx| p.save_array(cx))),
+                    )
+                    .children(dirty.then(|| {
+                        div()
+                            .text_sm()
+                            .text_color(theme.warning)
+                            .child("Unsaved changes")
+                    }));
+                col = col
+                    .child(abar)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .child(DataTable::new(&self.table).stripe(true).bordered(true)),
+                    )
+                    .child(save);
+            }
+        }
+        col
+    }
+}

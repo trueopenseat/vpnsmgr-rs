@@ -116,7 +116,8 @@ pub fn label(key: &str) -> String {
         if i > 0
             && c.is_uppercase()
             && (prev.is_some_and(|p| p.is_lowercase())
-                || (prev.is_some_and(|p| p.is_uppercase()) && next.is_some_and(|n| n.is_lowercase())))
+                || (prev.is_some_and(|p| p.is_uppercase())
+                    && next.is_some_and(|n| n.is_lowercase())))
         {
             s.push(' ');
         }
@@ -154,7 +155,11 @@ fn value_text(key: &str, v: &Value) -> String {
 /// Safe default file name: the part after the last path separator.
 pub fn file_name_of(path: &str, fallback: &str) -> String {
     let n = path.rsplit(['/', '\\']).next().unwrap_or_default();
-    if n.is_empty() { fallback.into() } else { n.into() }
+    if n.is_empty() {
+        fallback.into()
+    } else {
+        n.into()
+    }
 }
 
 #[cfg(test)]
@@ -207,13 +212,16 @@ mod tests {
     async fn read_chunked_passes_errors_through() {
         let (s, _) = mock_rpc(Default::default()).await;
         let c = client(s.port, s.fingerprint);
-        let e = read_chunked(&c, "ReadLogFile", &json!({}), "Buffer_bin").await.unwrap_err();
+        let e = read_chunked(&c, "ReadLogFile", &json!({}), "Buffer_bin")
+            .await
+            .unwrap_err();
         assert!(e.contains("unknown method"), "{e}");
     }
 
     #[tokio::test]
     async fn call_returns_the_result_object() {
-        let (s, calls) = mock_rpc([("EnumHub", json!({"HubList": [{"HubName_str": "A"}]}))].into()).await;
+        let (s, calls) =
+            mock_rpc([("EnumHub", json!({"HubList": [{"HubName_str": "A"}]}))].into()).await;
         let c = client(s.port, s.fingerprint);
         let r = call(&c, "EnumHub", &json!({})).await.unwrap();
         assert_eq!(rows(&r, "HubList").len(), 1);
@@ -228,7 +236,11 @@ mod tests {
 
     #[test]
     fn with_array_keeps_other_fields() {
-        let v = with_array(&json!({"HubName_str": "H", "AccessList": [1]}), "AccessList", &[json!(2), json!(3)]);
+        let v = with_array(
+            &json!({"HubName_str": "H", "AccessList": [1]}),
+            "AccessList",
+            &[json!(2), json!(3)],
+        );
         assert_eq!(v, json!({"HubName_str": "H", "AccessList": [2, 3]}));
     }
 
@@ -259,7 +271,10 @@ mod tests {
 
     #[test]
     fn file_names() {
-        assert_eq!(file_name_of("server_log/vpn_20261212.log", "x"), "vpn_20261212.log");
+        assert_eq!(
+            file_name_of("server_log/vpn_20261212.log", "x"),
+            "vpn_20261212.log"
+        );
         assert_eq!(file_name_of("a\\b.log", "x"), "b.log");
         assert_eq!(file_name_of("", "x"), "x");
     }
