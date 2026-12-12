@@ -268,6 +268,11 @@ impl AppView {
         );
     }
 
+    /// Shows a message in the window.
+    pub fn alert(&self, title: &str, text: &str, cx: &mut App) {
+        alert(&self.host, title, text, cx);
+    }
+
     fn disconnect(&mut self, id: Uuid, cx: &mut Context<Self>) {
         self.servers.remove(&id);
         cx.notify();

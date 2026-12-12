@@ -22,8 +22,36 @@ pub async fn save(
             free_path(dir, name)
         }
     };
-    std::fs::write(&path, data).map_err(|e| format!("Couldn't save {}: {e}", path.display()))?;
+    write(&path, data).map_err(|e| format!("Couldn't save {}: {e}", path.display()))?;
     Ok(Some(path))
+}
+
+/// Whether a file holds a private key, judged by its extension.
+fn is_private(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| ["key", "p12", "pfx", "pem"].contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// Writes `data`; private keys are readable by the owner only.
+pub fn write(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    #[cfg(unix)]
+    if is_private(path) {
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)?;
+        // `mode` only applies to new files.
+        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        return f.write_all(data);
+    }
+    #[cfg(not(unix))]
+    let _ = is_private(path);
+    std::fs::write(path, data)
 }
 
 /// `dir/name`, or `dir/stem (n).ext` with the first `n` not taken.
@@ -55,6 +83,31 @@ pub fn downloads_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[std::prelude::v1::test]
+    fn private_keys_are_written_for_the_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        for (name, mode) in [("server.key", 0o600), ("a.p12", 0o600), ("a.cer", 0o644)] {
+            let p = d.path().join(name);
+            write(&p, b"x").unwrap();
+            let got = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(got & !0o022, mode & !0o022, "{name}: {got:o}");
+            if mode == 0o600 {
+                assert_eq!(got, 0o600, "{name}");
+            }
+        }
+        // Overwriting an existing, readable file also narrows it.
+        let p = d.path().join("old.key");
+        std::fs::write(&p, "x").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write(&p, b"y").unwrap();
+        assert_eq!(
+            std::fs::metadata(&p).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
 
     #[std::prelude::v1::test]
     fn free_path_skips_taken_names() {

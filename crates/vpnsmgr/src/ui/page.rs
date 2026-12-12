@@ -252,7 +252,23 @@ impl PageView {
                 p.reload(cx)
             });
         });
-        actions::call_then_refresh(&done, set, value, "Saved", cx);
+        match p.confirm {
+            None => actions::call_then_refresh(&done, set, value, "Saved", cx),
+            Some(question) => {
+                let host = self.env.host.clone();
+                super::confirm(
+                    &host,
+                    "Are you sure?",
+                    question,
+                    "Save",
+                    true,
+                    Rc::new(move |_, cx| {
+                        actions::call_then_refresh(&done, set, value.clone(), "Saved", cx)
+                    }),
+                    cx,
+                );
+            }
+        }
     }
 
     // ----- array pages -----

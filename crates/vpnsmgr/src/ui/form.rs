@@ -19,7 +19,7 @@ enum Control {
     Text(Entity<InputState>),
     Multi(Entity<TextareaState>),
     Bool(bool),
-    Choice(Entity<ChoiceState>, &'static [(u32, &'static str)]),
+    Choice(Entity<ChoiceState>, Vec<u32>),
     /// base64 contents and the name of the file they came from.
     File(String, Option<String>),
 }
@@ -66,9 +66,13 @@ impl FormView {
         match (spec::initial(f, base), &f.kind) {
             (Input::Bool(b), _) => Control::Bool(b),
             (Input::Choice(v), FieldKind::Choice(opts)) => {
-                let items: Vec<SharedString> =
-                    opts.iter().map(|o| SharedString::from(o.1)).collect();
-                let ix = opts.iter().position(|o| o.0 == v).unwrap_or(0);
+                let all = spec::choice_items(opts, v);
+                let items: Vec<SharedString> = all
+                    .iter()
+                    .map(|o| SharedString::from(o.1.clone()))
+                    .collect();
+                let ix = all.iter().position(|o| o.0 == v).unwrap_or(0);
+                let opts: Vec<u32> = all.iter().map(|o| o.0).collect();
                 let st = cx.new(|cx| {
                     ChoiceState::new(
                         SearchableVec::new(items),
@@ -119,7 +123,7 @@ impl FormView {
                 Control::Bool(b) => Input::Bool(*b),
                 Control::Choice(s, opts) => {
                     let ix = s.read(cx).selected_index(cx).map(|i| i.row).unwrap_or(0);
-                    Input::Choice(opts.get(ix).map(|o| o.0).unwrap_or(0))
+                    Input::Choice(opts.get(ix).copied().unwrap_or(0))
                 }
                 Control::File(b, _) => Input::Text(b.clone()),
             })

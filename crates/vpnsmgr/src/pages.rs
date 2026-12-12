@@ -98,6 +98,7 @@ fn form(title: &'static str, fields: Vec<Field>) -> Form {
         fields,
         defaults: None,
         prepare: None,
+        confirm: None,
     }
 }
 
@@ -147,6 +148,7 @@ fn settings(
         actions: vec![],
         live: false,
         validate: None,
+        confirm: None,
     }
 }
 
@@ -1205,6 +1207,9 @@ pub fn config_file() -> SettingsPage {
     p.description = Some(
         "The server's vpn_server.config. Saving replaces the whole configuration and restarts the server.",
     );
+    p.confirm = Some(
+        "Replace the server's whole configuration with this text? The server restarts and every VPN session is disconnected.",
+    );
     p.fields = vec![
         Field::read_only("FileName_str", "File"),
         Field::text_bin("FileData_bin", "Contents"),
@@ -1222,14 +1227,21 @@ pub fn config_file() -> SettingsPage {
         Action::Form {
             label: "Load from file…",
             method: "SetConfig",
-            form: form(
-                "Load configuration from a file",
-                vec![
-                    Field::file("FileData_bin", "Configuration file")
-                        .required()
-                        .help("Replaces the whole configuration and restarts the server."),
-                ],
-            ),
+            form: Form {
+                confirm: Some(|_| {
+                    Some(
+                        "Replace the server's whole configuration with this file? The server restarts and every VPN session is disconnected.",
+                    )
+                }),
+                ..form(
+                    "Load configuration from a file",
+                    vec![
+                        Field::file("FileData_bin", "Configuration file")
+                            .required()
+                            .help("Replaces the whole configuration and restarts the server."),
+                    ],
+                )
+            },
             base: none(),
             needs_row: false,
         },
@@ -1279,7 +1291,15 @@ pub fn server_commands() -> Vec<Action> {
         Action::Form {
             label: "Reboot server…",
             method: "RebootServer",
-            form: form(
+            form: Form {
+                confirm: Some(|v| {
+                    Some(if get_u64(v, "IntValue_u32") == 1 {
+                        "Reset the server to factory defaults? Every virtual hub, user and setting is deleted, and the server restarts."
+                    } else {
+                        "Restart the VPN server? Every VPN session is disconnected."
+                    })
+                }),
+                ..form(
                 "Reboot VPN server",
                 vec![Field::choice(
                     "IntValue_u32",
@@ -1290,7 +1310,8 @@ pub fn server_commands() -> Vec<Action> {
                     ],
                 )
                 .help("A factory reset deletes every virtual hub, user and setting on this server.")],
-            ),
+            )
+            },
             base: none(),
             needs_row: false,
         },
@@ -2876,6 +2897,35 @@ mod tests {
     /// Full parity: every RPC the server offers is reachable from some screen,
     /// except the two debug calls. `GetServerInfo`, `GetServerStatus` and
     /// `GetAdminMsg` are shown on the dashboard.
+    #[test]
+    fn destructive_saves_ask_first() {
+        let reboot = server_commands()
+            .into_iter()
+            .find(|a| a.label() == "Reboot server…")
+            .unwrap();
+        let Action::Form { form: f, .. } = reboot else {
+            panic!()
+        };
+        let ask = f.confirm.expect("reboot asks");
+        assert!(
+            ask(&json!({"IntValue_u32": 1}))
+                .unwrap()
+                .contains("factory")
+        );
+        assert!(ask(&json!({"IntValue_u32": 0})).is_some());
+        let cfg = config_file();
+        assert!(cfg.confirm.is_some());
+        let load = cfg
+            .actions
+            .iter()
+            .find(|a| a.label() == "Load from file…")
+            .unwrap();
+        let Action::Form { form: f, .. } = load else {
+            panic!()
+        };
+        assert!(f.confirm.is_some_and(|c| c(&json!({})).is_some()));
+    }
+
     #[test]
     fn hub_log_files_are_that_hubs_logs() {
         assert!(log_file_of_hub("packet_log/VPN/pkt_20261212.log", "vpn"));

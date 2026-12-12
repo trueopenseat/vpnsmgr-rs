@@ -11,10 +11,10 @@ fn main() {
     let rt = Runtime::new().expect("start the network runtime");
     let handle = rt.handle();
     let path = Profiles::default_path();
-    let profiles = Profiles::load(&path).unwrap_or_else(|e| {
-        eprintln!("vpnsmgr: couldn't read {}: {e}", path.display());
-        Profiles::default()
-    });
+    let (profiles, warning) = Profiles::load_or_set_aside(&path);
+    if let Some(w) = &warning {
+        eprintln!("vpnsmgr: {w}");
+    }
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
@@ -34,7 +34,12 @@ fn main() {
                 ..Default::default()
             };
             gpui_kit::open_window(options, cx, move |_, cx| {
-                cx.new(|cx| AppView::new(profiles, path, Arc::new(KeyringStore), handle, cx))
+                let view =
+                    cx.new(|cx| AppView::new(profiles, path, Arc::new(KeyringStore), handle, cx));
+                if let Some(w) = warning {
+                    view.update(cx, |v, cx| v.alert("Server list not loaded", &w, cx));
+                }
+                view
             })
             .detach_and_log_err(cx);
         });

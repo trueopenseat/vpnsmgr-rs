@@ -280,17 +280,14 @@ pub fn get_bool(obj: &Value, key: &str) -> bool {
 pub fn initial(field: &Field, obj: &Value) -> Input {
     match &field.kind {
         FieldKind::Bool => Input::Bool(get_bool(obj, field.key)),
-        FieldKind::Choice(opts) => {
+        FieldKind::Choice(_) => {
             // Yes/no choices (Pass/Discard, Allow/Deny) sit on `_bool` keys.
             let v = match get(obj, field.key) {
                 Value::Bool(b) => *b as u32,
                 _ => get_u64(obj, field.key) as u32,
             };
-            Input::Choice(if opts.iter().any(|o| o.0 == v) || opts.is_empty() {
-                v
-            } else {
-                opts[0].0
-            })
+            // A value this version doesn't know stays as it is (see `choice_items`).
+            Input::Choice(v)
         }
         FieldKind::Password => Input::Text(String::new()),
         FieldKind::Int { .. } => Input::Text(get_u64(obj, field.key).to_string()),
@@ -349,6 +346,16 @@ pub fn parse_date(text: &str) -> Result<String, String> {
 }
 
 /// Writes the form's inputs into a copy of `base`. Errors are `(field index, message)`.
+/// The options of a choice, plus `value` itself if it isn't one of them (a
+/// setting from a newer server), so showing and saving it keeps it.
+pub fn choice_items(opts: &[(u32, &str)], value: u32) -> Vec<(u32, String)> {
+    let mut items: Vec<(u32, String)> = opts.iter().map(|o| (o.0, o.1.to_string())).collect();
+    if !opts.iter().any(|o| o.0 == value) {
+        items.push((value, format!("{value} (unknown)")));
+    }
+    items
+}
+
 pub fn apply(
     fields: &[Field],
     base: &Value,
@@ -371,6 +378,11 @@ pub fn apply(
             && !(f.kind == FieldKind::Password && editing)
         {
             errors.push((i, "Required".to_string()));
+            continue;
+        }
+        // Untouched: send back exactly what the server sent (dates keep their
+        // form, values this version doesn't know or would reject survive).
+        if !get(base, f.key).is_null() && *input == initial(f, base) {
             continue;
         }
         let value = match (&f.kind, input) {
@@ -574,6 +586,9 @@ pub struct Form {
     /// reading certificate files or generating keys). Its fields need not be
     /// API keys.
     pub prepare: Option<PrepareFn>,
+    /// `Some(question)` for the submitted values asks before sending them,
+    /// with a dangerous-style button.
+    pub confirm: Option<fn(&Value) -> Option<&'static str>>,
 }
 
 impl Form {
@@ -774,6 +789,8 @@ pub struct SettingsPage {
     pub live: bool,
     /// Checks the edited object before Save; `Some(message)` blocks it.
     pub validate: Option<fn(&Value) -> Option<&'static str>>,
+    /// Asked (as a dangerous action) before Save.
+    pub confirm: Option<&'static str>,
 }
 
 /// An array inside one object, edited locally and written back whole
@@ -954,7 +971,6 @@ mod tests {
         let out = apply(&f, &base, &inputs, true).unwrap();
         let mut expected = base.clone();
         expected["Online_bool"] = json!(true);
-        expected["ExpireTime_dt"] = json!("1970-01-01T00:00:00.000Z");
         assert_eq!(out, expected);
     }
 
@@ -1019,8 +1035,36 @@ mod tests {
     fn unknown_choice_value_kept_visible() {
         let f = Field::choice("T_u32", "T", &[(0, "A"), (1, "B")]);
         assert_eq!(initial(&f, &json!({"T_u32": 1})), Input::Choice(1));
-        assert_eq!(initial(&f, &json!({"T_u32": 7})), Input::Choice(0));
+        assert_eq!(initial(&f, &json!({"T_u32": 7})), Input::Choice(7));
         assert_eq!(choice_label(&[(0, "A")], 7), "7");
+        assert_eq!(
+            choice_items(&[(0, "A"), (1, "B")], 7),
+            vec![(0, "A".into()), (1, "B".into()), (7, "7 (unknown)".into())]
+        );
+        assert_eq!(choice_items(&[(0, "A")], 0), vec![(0, "A".into())]);
+    }
+
+    #[test]
+    fn untouched_fields_go_back_verbatim() {
+        let fields = vec![
+            Field::choice("T_u32", "T", &[(0, "A"), (1, "B")]),
+            Field::date("Exp_dt", "Expires"),
+            Field::date("Never_dt", "Never"),
+            Field::int("N_u32", "N", 1, 10),
+            Field::text("Name_str", "Name"),
+        ];
+        let base = json!({"T_u32": 7, "Exp_dt": "2030-01-02T03:04:05.123Z",
+            "Never_dt": "1970-01-01T09:00:00.000Z", "N_u32": 99, "Name_str": "a"});
+        let mut inputs: Vec<Input> = fields.iter().map(|f| initial(f, &base)).collect();
+        inputs[4] = Input::Text("b".into());
+        let out = apply(&fields, &base, &inputs, true).unwrap();
+        let mut expected = base.clone();
+        expected["Name_str"] = json!("b");
+        assert_eq!(out, expected);
+        // An edited date is still parsed.
+        inputs[1] = Input::Text("2031-01-01 00:00:00".into());
+        let out = apply(&fields, &base, &inputs, true).unwrap();
+        assert_eq!(out["Exp_dt"], "2031-01-01T00:00:00.000Z");
     }
 
     #[test]

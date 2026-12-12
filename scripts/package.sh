@@ -50,4 +50,5 @@ case "$target" in
     ;;
   *) echo "unknown target $target" >&2; exit 1 ;;
 esac
-echo "$out"
+# Relative to the repository root, so Windows tools read it too.
+echo "dist/$(basename "$out")"

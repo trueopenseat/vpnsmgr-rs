@@ -108,6 +108,32 @@ impl Profiles {
             Err(e) => Err(e),
         }
     }
+    /// Loads the profiles. A file that can't be read is renamed to
+    /// `<name>.bad` (so the next save can't overwrite it) and the returned
+    /// message says so.
+    pub fn load_or_set_aside(path: &Path) -> (Profiles, Option<String>) {
+        match Profiles::load(path) {
+            Ok(p) => (p, None),
+            Err(e) => {
+                let mut bad = path.as_os_str().to_owned();
+                bad.push(".bad");
+                let bad = std::path::PathBuf::from(bad);
+                let kept = std::fs::rename(path, &bad);
+                let msg = match kept {
+                    Ok(()) => format!(
+                        "The saved server list could not be read ({e}). It was kept as {} and an empty list started.",
+                        bad.display()
+                    ),
+                    Err(re) => format!(
+                        "The saved server list at {} could not be read ({e}) or set aside ({re}).",
+                        path.display()
+                    ),
+                };
+                (Profiles::default(), Some(msg))
+            }
+        }
+    }
+
     /// Writes atomically (temp file + rename).
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
@@ -189,6 +215,25 @@ mod tests {
             (p.host.as_str(), p.port, p.password.as_str()),
             ("p", 3128, "pw")
         );
+    }
+
+    #[test]
+    fn unreadable_file_is_kept_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("servers.toml");
+        std::fs::write(&path, "not [valid toml").unwrap();
+        let (p, warning) = Profiles::load_or_set_aside(&path);
+        assert_eq!(p, Profiles::default());
+        let w = warning.unwrap();
+        assert!(w.contains("servers.toml.bad"), "{w}");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("servers.toml.bad")).unwrap(),
+            "not [valid toml"
+        );
+        assert!(!path.exists());
+        // A good file loads without a warning.
+        Profiles::default().save(&path).unwrap();
+        assert!(Profiles::load_or_set_aside(&path).1.is_none());
     }
 
     #[test]

@@ -43,6 +43,7 @@ pub fn run(action: &Action, row: &Value, env: &Env, window: &mut Window, cx: &mu
                 method,
                 &format!("{label}: done"),
                 form.prepare,
+                form.confirm,
                 window,
                 cx,
             );
@@ -449,7 +450,7 @@ pub fn open_form(
     cx: &mut App,
 ) {
     open_form_with(
-        env, title, fields, base, editing, method, done, None, window, cx,
+        env, title, fields, base, editing, method, done, None, None, window, cx,
     )
 }
 
@@ -464,6 +465,7 @@ pub fn open_form_with(
     method: &'static str,
     done: &str,
     prepare: Option<crate::spec::PrepareFn>,
+    ask: Option<fn(&Value) -> Option<&'static str>>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -489,7 +491,30 @@ pub fn open_form_with(
                             let Some(value) = form_ok.update(cx, |f, cx| f.submit(cx)) else {
                                 return;
                             };
-                            submit(&env_ok, method, value, prepare, done.clone(), cx);
+                            match ask.and_then(|a| a(&value)) {
+                                None => submit(&env_ok, method, value, prepare, done.clone(), cx),
+                                Some(question) => {
+                                    let (env2, done2) = (env_ok.clone(), done.clone());
+                                    confirm(
+                                        &env_ok.host,
+                                        "Are you sure?",
+                                        question,
+                                        "Continue",
+                                        true,
+                                        Rc::new(move |_, cx| {
+                                            submit(
+                                                &env2,
+                                                method,
+                                                value.clone(),
+                                                prepare,
+                                                done2.clone(),
+                                                cx,
+                                            )
+                                        }),
+                                        cx,
+                                    );
+                                }
+                            }
                         }),
                     },
                 ],
