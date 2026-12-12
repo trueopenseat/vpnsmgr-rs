@@ -235,6 +235,8 @@ pub struct ItemsView {
 #[derive(uniffi::Record, Debug, Clone, PartialEq)]
 pub struct PageView {
     pub id: u64,
+    /// Pass back with a row index, so a refreshed list is not misread.
+    pub rows_version: u64,
     pub title: String,
     pub description: Option<String>,
     pub kind: PageKind,

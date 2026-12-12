@@ -25,10 +25,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      # The runner's newest NDK; a shell variable, not in the env context.
+      - run: echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
       - name: Build the APK
         working-directory: android
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         run: ./gradlew assembleDebug assembleRelease
       - uses: actions/upload-artifact@v4
         with:
@@ -50,12 +50,16 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      # The runner's newest NDK; a shell variable, not in the env context.
+      - run: echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
       - run: ./scripts/linux-deps.sh
+      # Not 5555: the emulator uses 5554 and 5555 for adb.
       - name: Build and start upstream SoftEther VPN Server
-        run: ./scripts/live-server.sh "$RUNNER_TEMP/softether" livepw 5555
+        run: ./scripts/live-server.sh "$RUNNER_TEMP/softether" livepw 5566
       - name: Live screen model test
         env:
           VPNSMGR_LIVE_PASSWORD: livepw
+          VPNSMGR_LIVE_PORT: 5566
         run: cargo test -p vpnsmgr-mobile --test live_mobile -- --ignored --nocapture
       - name: Enable KVM
         run: |
@@ -64,20 +68,16 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Build the test APKs
         working-directory: android
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         run: ./gradlew assembleDebug assembleDebugAndroidTest -PrustTargets=x86_64
       - name: Live UI test on the emulator
         uses: reactivecircus/android-emulator-runner@v2
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         with:
           api-level: 34
           arch: x86_64
           target: default
           disable-animations: true
           working-directory: android
-          script: ./gradlew connectedDebugAndroidTest -PrustTargets=x86_64 -Pandroid.testInstrumentationRunnerArguments.password=livepw
+          script: ./gradlew connectedDebugAndroidTest -PrustTargets=x86_64 -Pandroid.testInstrumentationRunnerArguments.password=livepw -Pandroid.testInstrumentationRunnerArguments.port=5566
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

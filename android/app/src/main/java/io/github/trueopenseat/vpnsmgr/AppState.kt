@@ -62,6 +62,11 @@ class AppState(val m: Manager, private val scope: CoroutineScope) {
     /** A newer server build, by server id. */
     val updates = mutableStateOf(mapOf<String, uniffi.vpnsmgr_mobile.UpdateView>())
 
+    /** Where a form's "Load file…" result goes; kept across Activities. */
+    var opening: ((android.net.Uri, ByteArray) -> Unit)? = null
+    /** The first Activity has started (and read the load warning). */
+    var started = false
+
     private var host: StepHost = NoHost
     private var formSerial = 0
     private val lock = Mutex()
@@ -108,6 +113,19 @@ class AppState(val m: Manager, private val scope: CoroutineScope) {
         }
     }
 
+    /**
+     * For refresh loops: runs `call` and waits for it, or returns null at
+     * once while another call is running, so refreshes never pile up.
+     */
+    suspend fun <T> refresh(call: (Manager) -> T): T? {
+        if (busy || lock.isLocked) return null
+        return try {
+            lock.withLock { withContext(Dispatchers.IO) { call(m) } }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     fun show(step: Step, from: StepHost) {
         host = from
         when (step) {
@@ -115,7 +133,9 @@ class AppState(val m: Manager, private val scope: CoroutineScope) {
             is Step.Confirm -> dialog = Dialog.Confirm(step)
             is Step.Form -> dialog = Dialog.Form(step.form, ++formSerial)
             is Step.Invalid -> {
-                if (dialog !is Dialog.Form && from.showInvalid(step.form)) return
+                // A page's own settings form, when no dialog is up; else
+                // the form comes back as a dialog (also after "Are you sure?").
+                if (dialog == null && from.showInvalid(step.form)) return
                 dialog = Dialog.Form(step.form, ++formSerial)
             }
             is Step.Details -> dialog = Dialog.Details(step.title, step.rows)
@@ -132,7 +152,7 @@ class AppState(val m: Manager, private val scope: CoroutineScope) {
                 dialog = null
                 if (step.message.isNotEmpty()) message(step.message)
                 serversVersion++
-                step.open?.let { push(Screen.Scope(it)) }
+                step.open?.let { openScope(it) }
                 step.goTo?.let { title ->
                     val s = (screen as? Screen.Scope)?.view
                     s?.pages?.firstOrNull { it.title == title }?.let { push(Screen.Page(s, it)) }

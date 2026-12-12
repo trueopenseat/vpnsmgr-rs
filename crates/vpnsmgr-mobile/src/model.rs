@@ -30,6 +30,9 @@ struct PageState {
     actions: Vec<Action>,
     /// List rows or items, as last loaded (or edited, for items).
     rows: Vec<Value>,
+    /// Bumped each time a reload brings different rows; a row index from
+    /// an older version may name another row.
+    rows_version: u64,
     /// The settings object, or the object holding the items.
     base: Value,
     dirty: bool,
@@ -113,10 +116,12 @@ enum Then {
         server: Uuid,
         bridge: bool,
     },
+    /// After the review: apply `steps`; "Back" returns to `form`.
     SetupApply {
         server: Uuid,
         steps: Vec<setup::Step>,
         hub: String,
+        form: Box<(PendingForm, Then)>,
     },
     Trust {
         server: Uuid,
@@ -718,6 +723,7 @@ impl Model {
             page: Some(page),
             actions,
             rows: vec![],
+            rows_version: 0,
             base: Value::Null,
             dirty: false,
             notice: None,
@@ -798,6 +804,9 @@ impl Model {
                 if let Some(rows) = rows
                     && !st.dirty
                 {
+                    if st.rows != rows {
+                        st.rows_version += 1;
+                    }
                     st.rows = rows;
                 }
             }
@@ -827,6 +836,7 @@ impl Model {
             items: None,
             live: false,
             error: st.error.clone(),
+            rows_version: st.rows_version,
         };
         match p {
             Page::List(p) => {
@@ -871,11 +881,21 @@ impl Model {
 
     // ----- actions -----
 
-    /// Starts action `index` of a page on row `row` (as last loaded).
-    pub async fn start_action(&mut self, page: u64, index: u32, row: Option<u32>) -> Step {
+    /// Starts action `index` of a page on row `row` of the rows the page
+    /// showed at `rows_version`.
+    pub async fn start_action(
+        &mut self,
+        page: u64,
+        index: u32,
+        row: Option<u32>,
+        rows_version: u64,
+    ) -> Step {
         let Some(st) = self.pages.get(&page) else {
             return failed("This page is closed.");
         };
+        if row.is_some() && rows_version != st.rows_version {
+            return failed("The list changed while you chose; check the row and try again.");
+        }
         let Some(action) = st.actions.get(index as usize).cloned() else {
             return failed("Unknown action.");
         };
@@ -1164,7 +1184,9 @@ impl Model {
                     Err(e) => failed(e),
                 }
             }
-            Then::SetupApply { server, steps, hub } => {
+            Then::SetupApply {
+                server, steps, hub, ..
+            } => {
                 let Some(client) = self.client(server) else {
                     return failed("Not connected.");
                 };
@@ -1285,7 +1307,7 @@ impl Model {
         match then {
             Then::Ipsec { server } => self.mark_ipsec(server).await,
             // "Cancel" on "Are you sure?" goes back to the form.
-            Then::SendNow { form, .. } => {
+            Then::SendNow { form, .. } | Then::SetupApply { form, .. } => {
                 let (pf, then) = *form;
                 let view = form_view(&pf, &[]);
                 self.pending = Some(Pending::Form(Box::new(pf), then));
@@ -1413,8 +1435,13 @@ impl Model {
                             text.push_str(&s.label);
                         }
                         let hub = setup::hub_of(&value, bridge);
-                        self.pending =
-                            Some(Pending::Confirm(Then::SetupApply { server, steps, hub }));
+                        let form = Box::new((pf.clone(), Then::Setup { server, bridge }));
+                        self.pending = Some(Pending::Confirm(Then::SetupApply {
+                            server,
+                            steps,
+                            hub,
+                            form,
+                        }));
                         let mut step = confirm("Review easy setup", &text, "Apply", deletes);
                         if let Step::Confirm { cancel_label, .. } = &mut step {
                             *cancel_label = "Back".into();
@@ -1718,6 +1745,7 @@ impl Model {
                 page: None,
                 actions: commands.clone(),
                 rows: vec![],
+                rows_version: 0,
                 base: Value::Null,
                 dirty: false,
                 notice: None,
@@ -2023,7 +2051,9 @@ mod tests {
             .find(|a| a.label == "Delete")
             .unwrap()
             .index;
-        let Step::Confirm { dangerous, .. } = m.start_action(page, del, Some(1)).await else {
+        let Step::Confirm { dangerous, .. } =
+            m.start_action(page, del, Some(1), view.rows_version).await
+        else {
             panic!()
         };
         assert!(dangerous);
@@ -2035,6 +2065,63 @@ mod tests {
         assert_eq!(method, "DeleteUser");
         assert_eq!(params["Name_str"], "bob");
         assert_eq!(params["HubName_str"], "H");
+    }
+
+    #[tokio::test]
+    async fn a_row_chosen_from_an_older_list_is_refused() {
+        let users = json!({"UserList": [{"Name_str": "alice"}, {"Name_str": "bob"}]});
+        let (mut m, id, calls, _d) =
+            connected(vec![("EnumUser", users), ("DeleteUser", json!({}))]).await;
+        let hub = ScopeKind::Hub { name: "H".into() };
+        let ix = page_index(&m, &id, hub.clone(), "Users");
+        let page = m.open_page(&id, hub, ix);
+        let first = m.load_page(page).await.unwrap();
+        // The same rows again: the version stays.
+        let again = m.load_page(page).await.unwrap();
+        assert_eq!(first.rows_version, again.rows_version);
+        let del = first
+            .actions
+            .iter()
+            .find(|a| a.label == "Delete")
+            .unwrap()
+            .index;
+        let step = m
+            .start_action(page, del, Some(1), first.rows_version.wrapping_sub(1))
+            .await;
+        let Step::Failed { message } = step else {
+            panic!("{step:?}")
+        };
+        assert!(message.contains("list changed"), "{message}");
+        assert!(!methods(&calls).contains(&"DeleteUser".to_string()));
+    }
+
+    #[tokio::test]
+    async fn back_on_the_easy_setup_review_keeps_what_was_typed() {
+        let hubs = json!({"HubList": [{"HubName_str": "DEFAULT"}]});
+        let (mut m, id, calls, _d) = connected(vec![("EnumHub", hubs)]).await;
+        let Step::Form { form } = m.start_setup(&id).await else {
+            panic!()
+        };
+        let mut values = texts(&form);
+        set_text(&mut values, &form, "hub", "OFFICE");
+        let step = m.submit(values).await;
+        let Step::Confirm { cancel_label, .. } = step else {
+            panic!("{step:?}")
+        };
+        assert_eq!(cancel_label, "Back");
+        let Step::Form { form } = m.answer(false).await else {
+            panic!("back to the form")
+        };
+        let hub = form.fields.iter().find(|f| f.key == "hub").unwrap();
+        assert_eq!(
+            hub.value,
+            InputValue::Text {
+                text: "OFFICE".into()
+            }
+        );
+        assert!(!methods(&calls).contains(&"CreateHub".to_string()));
+        // And the form can still be sent.
+        assert!(matches!(m.submit(texts(&form)).await, Step::Confirm { .. }));
     }
 
     #[tokio::test]
@@ -2051,7 +2138,8 @@ mod tests {
             .find(|a| a.label == "Create")
             .unwrap()
             .index;
-        let Step::Form { form } = m.start_action(page, create, None).await else {
+        let Step::Form { form } = m.start_action(page, create, None, view.rows_version).await
+        else {
             panic!()
         };
         let mut v = texts(&form);
@@ -2149,7 +2237,8 @@ mod tests {
         let page = m.open_page(&id, ScopeKind::Server, ix);
         let view = m.load_page(page).await.unwrap();
         let open = view.default_action.unwrap();
-        let Step::Open { scope } = m.start_action(page, open, Some(0)).await else {
+        let Step::Open { scope } = m.start_action(page, open, Some(0), view.rows_version).await
+        else {
             panic!()
         };
         assert_eq!(

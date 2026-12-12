@@ -39,7 +39,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -50,13 +49,11 @@ import androidx.compose.foundation.isSystemInDarkTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val manager = (application as VpnsmgrApp).manager
+        val state = (application as VpnsmgrApp).state
         setContent {
             val dark = isSystemInDarkTheme()
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                 Surface(Modifier.fillMaxSize()) {
-                    val scope = rememberCoroutineScope()
-                    val state = remember { AppState(manager, scope) }
                     Root(state)
                 }
             }
@@ -84,10 +81,9 @@ fun Root(state: AppState) {
         if (first != null) saver.launch(first.name)
     }
     // Files for a form's "Load file…".
-    val pending = remember { arrayOfNulls<(Uri, ByteArray) -> Unit>(1) }
     val opener = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val then = pending[0]
-        pending[0] = null
+        val then = state.opening
+        state.opening = null
         if (uri != null && then != null) {
             try {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
@@ -99,13 +95,15 @@ fun Root(state: AppState) {
     }
     val files = remember {
         FilePicker { then ->
-            pending[0] = then
+            state.opening = then
             opener.launch(arrayOf("*/*"))
         }
     }
 
     BackHandler(enabled = state.stack.size > 1) { state.back() }
     LaunchedEffect(Unit) {
+        if (state.started) return@LaunchedEffect
+        state.started = true
         state.load({ it.takeLoadWarning() }) { w -> if (w != null) state.show(uniffi.vpnsmgr_mobile.Step.Failed(w), NoHost) }
     }
 

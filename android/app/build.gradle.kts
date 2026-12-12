@@ -59,8 +59,12 @@ android {
         applicationId = "io.github.trueopenseat.vpnsmgr"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // -PappVersion=1.2.3 (the release workflow passes the tag's version).
+        val appVersion = (findProperty("appVersion") as String?) ?: "0.1.0"
+        val (major, minor, patch) = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(appVersion)
+            ?.destructured?.toList()?.map { it.toInt() } ?: listOf(0, 0, 1)
+        versionCode = maxOf(1, major * 10000 + minor * 100 + patch)
+        versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The live UI test reads these from -Pandroid.testInstrumentationRunnerArguments.*.
     }

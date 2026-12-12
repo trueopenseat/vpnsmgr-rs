@@ -162,6 +162,9 @@ signed with the key named by `VPNSMGR_KEYSTORE`, `VPNSMGR_KEYSTORE_PASSWORD`
 and `VPNSMGR_KEY_ALIAS` (the key's password is the store's), else with the
 debug key. The release workflow does the same from the repository secrets
 `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS`.
+Without those secrets each release is signed with a different throwaway key,
+so Android will not install it over the previous one: uninstall the old app
+first (saved servers are lost). `-PappVersion=1.2.3` sets the version.
 
 ### Tests
 

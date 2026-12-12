@@ -117,8 +117,9 @@ fn the_screen_model_manages_a_live_server() {
     let id = m.servers()[0].id.clone();
 
     // A new certificate: asked, trusted, then connected.
-    let Step::Confirm { title, .. } = m.connect(id.clone(), Some(password.clone())) else {
-        panic!("expected the trust question")
+    let step = m.connect(id.clone(), Some(password.clone()));
+    let Step::Confirm { title, .. } = step else {
+        panic!("expected the trust question, got {step:?}")
     };
     assert_eq!(title, "Trust this server?");
     let Step::Open { scope } = m.answer(true) else {
@@ -173,23 +174,27 @@ fn the_screen_model_manages_a_live_server() {
     let hubs = page(&m, &id, ScopeKind::Server, "Hubs");
     for h in [HUB, SETUP_HUB] {
         if let Some(r) = row(&hubs, h) {
-            m.start_action(hubs.id, action(&hubs, "Delete"), Some(r));
+            m.start_action(hubs.id, action(&hubs, "Delete"), Some(r), hubs.rows_version);
             done(m.answer(true));
         }
     }
-    let f = form(m.start_action(hubs.id, action(&hubs, "Create"), None));
+    let f = form(m.start_action(hubs.id, action(&hubs, "Create"), None, hubs.rows_version));
     done(m.submit(values(&f, &[("HubName_str", HUB)])));
     let hubs = m.load_page(hubs.id).unwrap();
     let r = row(&hubs, HUB).expect("hub created");
-    let Step::Open { scope: hub } = m.start_action(hubs.id, hubs.default_action.unwrap(), Some(r))
-    else {
+    let Step::Open { scope: hub } = m.start_action(
+        hubs.id,
+        hubs.default_action.unwrap(),
+        Some(r),
+        hubs.rows_version,
+    ) else {
         panic!("expected the hub")
     };
     assert_eq!(hub.scope, ScopeKind::Hub { name: HUB.into() });
 
     // A user: created, edited, deleted after asking.
     let users = page(&m, &id, hub.scope.clone(), "Users");
-    let f = form(m.start_action(users.id, action(&users, "Create"), None));
+    let f = form(m.start_action(users.id, action(&users, "Create"), None, users.rows_version));
     assert!(
         f.fields
             .iter()
@@ -205,13 +210,21 @@ fn the_screen_model_manages_a_live_server() {
     )));
     let users = m.load_page(users.id).unwrap();
     let r = row(&users, "alice").expect("user created");
-    let f = form(m.start_action(users.id, action(&users, "Edit"), Some(r)));
+    let f = form(m.start_action(
+        users.id,
+        action(&users, "Edit"),
+        Some(r),
+        users.rows_version,
+    ));
     done(m.submit(values(&f, &[("Note_utf", "from android")])));
     let users = m.load_page(users.id).unwrap();
     assert!(users.table.rows[0].iter().any(|c| c == "from android"));
-    let Step::Confirm { dangerous, .. } =
-        m.start_action(users.id, action(&users, "Delete"), Some(0))
-    else {
+    let Step::Confirm { dangerous, .. } = m.start_action(
+        users.id,
+        action(&users, "Delete"),
+        Some(0),
+        users.rows_version,
+    ) else {
         panic!("deleting asks")
     };
     assert!(dangerous);
@@ -244,7 +257,7 @@ fn the_screen_model_manages_a_live_server() {
         .find(|a| a.label.starts_with("Save"))
         .expect("a save action")
         .index;
-    let Step::SaveFiles { files } = m.start_action(cfg.id, save, None) else {
+    let Step::SaveFiles { files } = m.start_action(cfg.id, save, None, cfg.rows_version) else {
         panic!("expected a file")
     };
     assert!(String::from_utf8_lossy(&files[0].data).contains("declare root"));
@@ -275,7 +288,7 @@ fn the_screen_model_manages_a_live_server() {
     let hubs = page(&m, &id, ScopeKind::Server, "Hubs");
     for h in [HUB, SETUP_HUB] {
         let r = row(&hubs, h).unwrap();
-        m.start_action(hubs.id, action(&hubs, "Delete"), Some(r));
+        m.start_action(hubs.id, action(&hubs, "Delete"), Some(r), hubs.rows_version);
         done(m.answer(true));
     }
     m.delete_server(id.clone());

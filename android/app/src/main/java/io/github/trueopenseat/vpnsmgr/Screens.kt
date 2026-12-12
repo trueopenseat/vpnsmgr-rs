@@ -176,8 +176,8 @@ fun ScopeScreen(state: AppState, scope: ScopeView, files: FilePicker) {
     if (scope.dashboard) {
         LaunchedEffect(scope) {
             while (true) {
-                if (!state.busy && state.dialog == null) {
-                    state.load({ it.dashboard(scope.server) }) { dash = it }
+                if (state.dialog == null) {
+                    state.refresh { it.dashboard(scope.server) }?.let { dash = it }
                 }
                 delay(5000)
             }
@@ -231,7 +231,7 @@ private fun Dashboard(state: AppState, scope: ScopeView, d: DashboardView, host:
                 Button(onClick = { state.run(host) { it.startSetup(scope.server) } }) { Text("Easy setup…") }
             }
             d.commands.forEach { a ->
-                OutlinedButton(onClick = { state.run(host) { it.startAction(d.page, a.index, null) } }) {
+                OutlinedButton(onClick = { state.run(host) { it.startAction(d.page, a.index, null, 0uL) } }) {
                     Text(a.label)
                 }
             }
@@ -316,6 +316,7 @@ fun PageScreen(state: AppState, scope: ScopeView, entry: PageEntry, files: FileP
             }
 
             override fun showInvalid(form: FormView): Boolean {
+                if (view?.kind != PageKind.SETTINGS) return false
                 settingsForm = form
                 serial++
                 return true
@@ -323,20 +324,27 @@ fun PageScreen(state: AppState, scope: ScopeView, entry: PageEntry, files: FileP
         }
     }
     DisposableEffect(scope, entry) {
+        var gone = false
         state.load({ it.openPage(scope.server, scope.scope, entry.index) }) { pid ->
-            id = pid
-            host.reload(true)
+            if (gone) {
+                // Left before the page opened.
+                state.load({ it.closePage(pid) }) {}
+            } else {
+                id = pid
+                host.reload(true)
+            }
         }
         onDispose {
+            gone = true
             val closing = id
-            state.load({ it.closePage(closing) }) {}
+            if (closing != 0uL) state.load({ it.closePage(closing) }) {}
         }
     }
     LaunchedEffect(view?.live, id) {
         if (view?.live == true) {
             while (true) {
                 delay(5000)
-                if (!state.busy && state.dialog == null && !sheet) host.reload(true)
+                if (state.dialog == null && !sheet) state.refresh { it.loadPage(id) }?.let { loaded(it) }
             }
         }
     }
@@ -383,7 +391,7 @@ fun PageScreen(state: AppState, scope: ScopeView, entry: PageEntry, files: FileP
                                     ) { Text("Save") }
                                 }
                                 v.actions.forEach { a ->
-                                    OutlinedButton(onClick = { state.run(host) { it.startAction(id, a.index, null) } }) {
+                                    OutlinedButton(onClick = { state.run(host) { it.startAction(id, a.index, null, 0uL) } }) {
                                         Text(a.label)
                                     }
                                 }
@@ -436,7 +444,7 @@ fun PageScreen(state: AppState, scope: ScopeView, entry: PageEntry, files: FileP
                         } else {
                             v.actions.filter { !it.needsRow }.forEach { a ->
                                 OutlinedButton(
-                                    onClick = { state.run(host) { it.startAction(id, a.index, null) } },
+                                    onClick = { state.run(host) { it.startAction(id, a.index, null, 0uL) } },
                                     modifier = Modifier.testTag("action-${a.label}"),
                                 ) { Text(a.label) }
                             }
@@ -472,7 +480,8 @@ fun PageScreen(state: AppState, scope: ScopeView, entry: PageEntry, files: FileP
                         headlineContent = { Text(a.label) },
                         modifier = Modifier.testTag("row-action-${a.label}").combinedClickableCompat {
                             sheet = false
-                            state.run(host) { it.startAction(id, a.index, row.toUInt()) }
+                            val version = v?.rowsVersion ?: 0uL
+                            state.run(host) { it.startAction(id, a.index, row.toUInt(), version) }
                         },
                     )
                 }

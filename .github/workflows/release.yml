@@ -74,6 +74,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      # The runner's newest NDK; a shell variable, not in the env context.
+      - run: echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
       - name: Version
         id: v
         shell: bash
@@ -97,9 +99,7 @@ jobs:
           fi
       - name: Build
         working-directory: android
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
-        run: ./gradlew assembleRelease
+        run: ./gradlew assembleRelease -PappVersion=${{ steps.v.outputs.version }}
       - name: Package
         run: |
           mkdir -p dist

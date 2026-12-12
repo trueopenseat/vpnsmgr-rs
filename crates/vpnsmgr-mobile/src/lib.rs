@@ -149,8 +149,14 @@ impl Manager {
     pub fn page_view(&self, page: u64) -> Option<PageView> {
         self.run(move |m, _| m.page_view(page))
     }
-    pub fn start_action(&self, page: u64, action: u32, row: Option<u32>) -> Step {
-        self.run(move |m, rt| rt.block_on(m.start_action(page, action, row)))
+    pub fn start_action(
+        &self,
+        page: u64,
+        action: u32,
+        row: Option<u32>,
+        rows_version: u64,
+    ) -> Step {
+        self.run(move |m, rt| rt.block_on(m.start_action(page, action, row, rows_version)))
     }
     pub fn answer(&self, yes: bool) -> Step {
         self.run(move |m, rt| rt.block_on(m.answer(yes)))
