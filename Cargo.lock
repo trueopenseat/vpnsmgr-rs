@@ -7906,6 +7906,7 @@ dependencies = [
  "chrono",
  "cryptoki",
  "directories",
+ "flate2",
  "gpui-kit",
  "keyring",
  "p12-keystore",

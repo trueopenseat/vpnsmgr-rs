@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+flate2 = "1"
 gpui-kit = "0.13"
 softether-api.workspace = true
 serde.workspace = true

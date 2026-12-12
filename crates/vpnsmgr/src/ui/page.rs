@@ -34,6 +34,8 @@ pub struct PageView {
     notice: Option<crate::spec::NoticeView>,
     /// Waiting for the restarted server to answer again.
     restarting: bool,
+    /// An installed `hamcore.se2` holding the WinPcap installer.
+    installer: Option<std::path::PathBuf>,
     policy: RefreshPolicy,
     window: AnyWindowHandle,
     _subs: Vec<Subscription>,
@@ -74,6 +76,7 @@ impl PageView {
             last_load: None,
             notice: None,
             restarting: false,
+            installer: None,
             policy: RefreshPolicy::default(),
             window: window.window_handle(),
             _subs: vec![sub],
@@ -147,8 +150,22 @@ impl PageView {
                     .await
                     .ok()
                     .and_then(|v| (n.text)(&ctx, &v));
+                let installer = match &text {
+                    Some(t) if t.winpcap => {
+                        cx.background_executor()
+                            .spawn(async {
+                                crate::hamcore::find_winpcap_installer(
+                                    &crate::hamcore::candidates(),
+                                )
+                                .map(|(p, _)| p)
+                            })
+                            .await
+                    }
+                    _ => None,
+                };
                 let _ = this.update(cx, |p, cx| {
                     p.notice = text;
+                    p.installer = installer;
                     cx.notify();
                 });
             }
@@ -563,6 +580,47 @@ impl PageView {
         );
     }
 
+    /// As the official manager: run the WinPcap installer that SoftEther
+    /// ships in its `hamcore.se2`, then offer to restart the service.
+    fn install_winpcap(&mut self, cx: &mut Context<Self>) {
+        let Some(archive) = self.installer.clone() else {
+            return;
+        };
+        let weak = cx.weak_entity();
+        super::confirm(
+            &self.env.host,
+            "Install WinPcap",
+            "Local bridges on this VPN Server need WinPcap, which is not installed on this \
+             computer. WinPcap is free software that comes with SoftEther VPN.\n\nInstall \
+             WinPcap now?",
+            "Install",
+            false,
+            Rc::new(move |_, cx| {
+                let archive = archive.clone();
+                let _ = weak.update(cx, |p, cx| {
+                    p.restarting = true;
+                    cx.notify();
+                    let task = cx
+                        .background_executor()
+                        .spawn(async move { run_winpcap_installer(&archive) });
+                    cx.spawn(async move |this, cx| {
+                        let r = task.await;
+                        let _ = this.update(cx, |p, cx| {
+                            p.restarting = false;
+                            cx.notify();
+                            match r {
+                                Ok(()) => p.restart_server(cx),
+                                Err(e) => toast(&p.env.host, e, ToastKind::Error, cx),
+                            }
+                        });
+                    })
+                    .detach();
+                });
+            }),
+            cx,
+        );
+    }
+
     fn restart_and_wait(&mut self, cx: &mut Context<Self>) {
         self.restarting = true;
         cx.notify();
@@ -585,6 +643,43 @@ impl PageView {
         })
         .detach();
     }
+}
+
+/// Writes the installer from `archive` to a temporary file, runs it (asking
+/// for administrator rights) and waits for it, then deletes it.
+fn run_winpcap_installer(archive: &std::path::Path) -> Result<(), String> {
+    let data = std::fs::read(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
+    let exe = crate::hamcore::read(&data, crate::hamcore::WINPCAP_INSTALLER)?
+        .ok_or("The WinPcap installer is missing from SoftEther's files.")?;
+    let path = std::env::temp_dir().join(crate::hamcore::WINPCAP_INSTALLER);
+    std::fs::write(&path, exe).map_err(|e| format!("{}: {e}", path.display()))?;
+    let r = run_and_wait(&path);
+    let _ = std::fs::remove_file(&path);
+    r
+}
+
+#[cfg(windows)]
+fn run_and_wait(path: &std::path::Path) -> Result<(), String> {
+    // `start` goes through the shell, which asks for administrator rights
+    // when the installer needs them; `/WAIT` waits for it to finish.
+    let status = std::process::Command::new("cmd")
+        .arg("/C")
+        .arg("start")
+        .arg("")
+        .arg("/WAIT")
+        .arg(path)
+        .status()
+        .map_err(|e| format!("The installer did not start: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("The installer did not finish.".into())
+    }
+}
+
+#[cfg(not(windows))]
+fn run_and_wait(_: &std::path::Path) -> Result<(), String> {
+    Err("The WinPcap installer runs only on Windows.".into())
 }
 
 /// Whether a reload replaces the page's items with the server's.
@@ -650,7 +745,12 @@ impl Render for PageView {
         }
         if let Some(n) = self.notice.clone() {
             let mut buttons = h_flex().gap_2();
-            if let Some((label, url)) = n.link {
+            if n.winpcap && self.installer.is_some() {
+                buttons = buttons.child(
+                    tool_button("notice-winpcap", "Install WinPcap…", !self.restarting)
+                        .on_click(cx.listener(|p, _, _, cx| p.install_winpcap(cx))),
+                );
+            } else if let Some((label, url)) = n.link {
                 buttons = buttons.child(
                     tool_button("notice-link", label, true)
                         .on_click(move |_, _, cx| cx.open_url(url)),

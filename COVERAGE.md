@@ -54,7 +54,7 @@ where it lives in this app. Two tests keep this honest:
 | Create new certificate tool | Sidebar → **Create certificate…** (self-signed or CA-signed; RSA 1024–4096 bits; PEM pair, PKCS#12, or written to a smart card) |
 | Smart Card Manager and smart card selection | Sidebar → **Smart card manager…**: any PKCS#11 module (the official Windows driver list is recognised, plus OpenSC, SoftHSM and others); list, write certificate, write private key, export certificate, delete, change PIN |
 | "Set up IPsec?" question once after connecting (flag kept on the server with the `Debug` call) | Same question, same server-side flag; **Set up IPsec** opens **IPsec / L2TP** |
-| Install WinPcap when bridging needs it: refused when managing a remote server; on the server computer, run the installer, then restart the VPN Server service and check it with `Test` | **Local bridges** notice: remote servers get the official explanation; on localhost, **Download Npcap…** (the maintained WinPcap-compatible driver; the official manager ships the old WinPcap installer inside its own files) and **Restart the VPN Server service…**, which waits until the restarted server answers |
+| Install WinPcap when bridging needs it: refused when managing a remote server; on the server computer, run the installer, then restart the VPN Server service and check it with `Test` | **Local bridges** notice: remote servers get the official explanation; on localhost, **Install WinPcap…** runs the same installer the official manager runs, taken from the `hamcore.se2` of the SoftEther installation on this computer, then offers **Restart the VPN Server service…**, which waits until the restarted server answers. Without an installed `hamcore.se2`, **Download Npcap…** links to the maintained WinPcap-compatible driver instead |
 | About, update check and "don't remind me" | Sidebar → **About…**; the same update service and certificate pins as the official manager; a banner after connecting when the server has a newer build |
 
 ## Virtual hub
@@ -83,9 +83,6 @@ where it lives in this app. Two tests keep this honest:
 
 - **`Crash`.** A debug call that stops the server; the official manager never
   calls it either.
-- **The bundled WinPcap installer.** The official manager carries WinPcap's
-  installer in its resource archive. This app links to Npcap instead (WinPcap
-  is no longer maintained and does not install on current Windows).
 
 Things that are not in the official manager either: Windows service control,
 starting `vpncmd`, a local VPN client, and a UI language switch (the official
@@ -97,6 +94,9 @@ manager follows the language of the installed build).
   tests and in the app; results checked with OpenSC's `pkcs11-tool`. Physical
   cards use the same PKCS#11 calls through their vendor's module, but none was
   available for testing.
+- WinPcap: the installer is read from an archive written by SoftEther's own
+  `HamcoreBuild` over its `src/bin/hamcore`, and compared byte for byte with
+  the shipped `winpcap_installer.exe`. Running it needs a Windows computer.
 - Tagged VLAN, licenses and the WinPcap notice need a Windows or commercial
   server; their screens are tested with recorded answers, and on the
   open-source Linux server the live test checks the "unsupported" answer.

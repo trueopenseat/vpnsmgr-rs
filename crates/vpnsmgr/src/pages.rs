@@ -627,12 +627,14 @@ fn bridge_support_notice(ctx: &Ctx, r: &Value) -> Option<crate::spec::NoticeView
     } else {
         Some(NoticeView {
             text: "Local bridges on this server need WinPcap, which is not installed on this \
-                   computer. Install it (Npcap in \"WinPcap API-compatible mode\" works on current \
-                   Windows; this needs administrator rights), then restart the VPN Server service. \
-                   Restarting disconnects every VPN session and this management session."
+                   computer. Install it (this needs administrator rights), then restart the VPN \
+                   Server service. Restarting disconnects every VPN session and this management \
+                   session. Without the installer that comes with SoftEther, Npcap in \"WinPcap \
+                   API-compatible mode\" works too."
                 .into(),
             link: Some(("Download Npcap…", "https://npcap.com/#download")),
             restart: true,
+            winpcap: true,
         })
     }
 }
@@ -3281,7 +3283,8 @@ mod tests {
         assert!(r.link.is_none() && !r.restart);
         // Local: offer the installer and the service restart.
         let l = (n.text)(&local, &pcap).unwrap();
-        assert!(l.link.is_some() && l.restart);
+        assert!(l.link.is_some() && l.restart && l.winpcap);
+        assert!(!r.winpcap);
     }
 
     #[test]

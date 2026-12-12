@@ -857,6 +857,9 @@ pub struct NoticeView {
     pub link: Option<(&'static str, &'static str)>,
     /// A button that restarts the VPN Server service and waits for it.
     pub restart: bool,
+    /// Offer the WinPcap installer from an installed `hamcore.se2`, as the
+    /// official manager does, when this computer has one.
+    pub winpcap: bool,
 }
 
 impl NoticeView {
@@ -865,6 +868,7 @@ impl NoticeView {
             text: text.into(),
             link: None,
             restart: false,
+            winpcap: false,
         }
     }
 }
