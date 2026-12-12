@@ -26,7 +26,7 @@ pub fn open(env: &Env, bridge: bool, window: &mut Window, cx: &mut App) {
         m.open(
             Modal {
                 title: "Easy setup".into(),
-                content: form.into(),
+                content: super::art::with_picture(crate::art::Art::ServerFigure, form.into(), cx),
                 buttons: vec![
                     ModalButton {
                         label: "Cancel".into(),

@@ -105,6 +105,9 @@ pub struct Profiles {
     /// Builds the user said not to remind about, by update target key.
     #[serde(default)]
     pub ignored_updates: std::collections::BTreeMap<String, u32>,
+    /// Show the official manager's icons and pictures.
+    #[serde(default = "yes")]
+    pub show_pictures: bool,
     /// The PKCS#11 module last used for smart cards.
     #[serde(default)]
     pub smartcard_module: String,
@@ -119,6 +122,7 @@ impl Default for Profiles {
     fn default() -> Self {
         Profiles {
             check_updates: true,
+            show_pictures: true,
             ignored_updates: Default::default(),
             smartcard_module: String::new(),
             servers: vec![],
@@ -268,6 +272,7 @@ mod tests {
     fn update_settings_default_on_and_round_trip() {
         let p: Profiles = toml::from_str("").unwrap();
         assert!(p.check_updates);
+        assert!(p.show_pictures, "pictures are on by default");
         let mut p = p;
         p.check_updates = false;
         p.ignored_updates

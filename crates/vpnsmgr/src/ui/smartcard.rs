@@ -96,7 +96,7 @@ pub fn choose_card(
         m.open(
             Modal {
                 title: "Select a smart card".into(),
-                content: form.into(),
+                content: super::art::with_picture(crate::art::Art::SecureBanner, form.into(), cx),
                 buttons: vec![
                     cancel(&h1),
                     ModalButton {
@@ -263,6 +263,16 @@ fn log_in(
     });
 }
 
+/// Certificates and keys get the official manager's icons.
+fn object_icon(r: &Value) -> crate::art::Art {
+    use crate::art::Art;
+    match get_str(r, "kind").as_str() {
+        "Certificate" => Art::Cert,
+        "Private key" | "Public key" | "Secret key" => Art::Key,
+        _ => Art::Secure,
+    }
+}
+
 /// Opens the manager for a logged-in card.
 pub fn open_manager(host: &Entity<ModalHost>, card: CardRef, window: &mut Window, cx: &mut App) {
     let title = format!("Smart card: {}", card.label);
@@ -315,6 +325,7 @@ impl ManagerView {
                 Rows {
                     columns: columns(),
                     rows: vec![],
+                    icon: Some(object_icon),
                 },
                 window,
                 cx,

@@ -36,6 +36,8 @@ pub struct PageView {
     restarting: bool,
     /// An installed `hamcore.se2` holding the WinPcap installer.
     installer: Option<std::path::PathBuf>,
+    /// The navigation entry that opened the page: picks its icon and pictures.
+    pub nav_title: &'static str,
     policy: RefreshPolicy,
     window: AnyWindowHandle,
     _subs: Vec<Subscription>,
@@ -48,11 +50,17 @@ impl PageView {
             Page::Array(p) => p.columns.clone(),
             Page::Settings(_) => vec![],
         };
+        let icon = match &page {
+            Page::List(p) => crate::art::row_icon(p.method),
+            Page::Array(p) => crate::art::row_icon(p.get),
+            Page::Settings(_) => None,
+        };
         let table = cx.new(|cx| {
             TableState::new(
                 Rows {
                     columns,
                     rows: vec![],
+                    icon,
                 },
                 window,
                 cx,
@@ -77,6 +85,7 @@ impl PageView {
             notice: None,
             restarting: false,
             installer: None,
+            nav_title: "",
             policy: RefreshPolicy::default(),
             window: window.window_handle(),
             _subs: vec![sub],
@@ -701,6 +710,7 @@ impl Render for PageView {
         let header = h_flex()
             .gap_3()
             .items_center()
+            .children(crate::art::page_icon(self.nav_title).and_then(|a| super::art::icon(a, 32.)))
             .child(
                 div()
                     .text_xl()
@@ -742,6 +752,13 @@ impl Render for PageView {
         let mut col = v_flex().size_full().gap_3().p_4().child(header);
         if let Some(d) = description {
             col = col.child(div().text_sm().text_color(theme.muted_foreground).child(d));
+        }
+        let pictures: Vec<_> = crate::art::page_banners(self.nav_title)
+            .iter()
+            .filter_map(|a| super::art::picture(*a, 360.))
+            .collect();
+        if !pictures.is_empty() {
+            col = col.child(h_flex().gap_4().flex_wrap().children(pictures));
         }
         if let Some(n) = self.notice.clone() {
             let mut buttons = h_flex().gap_2();

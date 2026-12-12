@@ -14,6 +14,7 @@ use crate::spec::{Field, get_bool, get_str, get_u64};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::Disableable;
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -145,6 +146,7 @@ impl AppView {
         let host = cx.new(|_| ModalHost::default());
         let sub = cx.observe(&host, |_, _, cx| cx.notify());
         let selected = profiles.servers.first().map(|p| p.id);
+        super::art::set(profiles.show_pictures);
         AppView {
             profiles,
             path,
@@ -366,13 +368,20 @@ impl AppView {
             Field::read_only("version", "Version"),
             Field::read_only("about", "What it does"),
             Field::read_only("source", "Counterpart of"),
+            Field::read_only("artwork", "Icons and pictures"),
             Field::bool("check_updates", "Check connected servers for newer builds"),
+            Field::bool(
+                "show_pictures",
+                "Show icons and pictures like the official manager",
+            ),
         ];
         let base = json!({
             "version": env!("CARGO_PKG_VERSION"),
             "about": "Manages SoftEther VPN Server and VPN Bridge over their JSON-RPC API.",
             "source": "the official SoftEther VPN Server Manager (vpnsmgr) for Windows; not made by the SoftEther VPN Project",
+            "artwork": "from SoftEther VPN, © SoftEther VPN Project at University of Tsukuba, Apache License 2.0",
             "check_updates": self.profiles.check_updates,
+            "show_pictures": self.profiles.show_pictures,
         });
         let form = cx.new(|cx| FormView::new(fields, base, false, window, cx));
         let (h1, f2) = (self.host.clone(), form.clone());
@@ -381,15 +390,18 @@ impl AppView {
             m.open(
                 Modal {
                     title: "About SoftEther VPN Server Manager".into(),
-                    content: form.into(),
+                    content: super::art::with_picture(crate::art::Art::AboutBox, form.into(), cx),
                     buttons: vec![ModalButton {
                         label: "Close".into(),
                         kind: ButtonKind::Primary,
                         on_click: Rc::new(move |_, cx| {
-                            let on = f2
-                                .update(cx, |f, cx| f.submit(cx))
-                                .map(|v| get_bool(&v, "check_updates"));
+                            let v = f2.update(cx, |f, cx| f.submit(cx));
+                            let on = v.as_ref().map(|v| get_bool(v, "check_updates"));
+                            let pictures = v.as_ref().map(|v| get_bool(v, "show_pictures"));
                             let _ = weak.update(cx, |app, cx| {
+                                if let Some(p) = pictures {
+                                    app.set_pictures(p, cx);
+                                }
                                 if let Some(on) = on
                                     && on != app.profiles.check_updates
                                 {
@@ -410,6 +422,24 @@ impl AppView {
                 cx,
             )
         });
+    }
+
+    /// Turns the official icons and pictures on or off everywhere.
+    fn set_pictures(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on == self.profiles.show_pictures {
+            return;
+        }
+        self.profiles.show_pictures = on;
+        super::art::set(on);
+        self.save_profiles(cx);
+        cx.refresh_windows();
+    }
+
+    fn pictures_checkbox(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        Checkbox::new("show-pictures")
+            .checked(self.profiles.show_pictures)
+            .label("Show icons and pictures like the official manager")
+            .on_click(cx.listener(|app, v: &bool, _, cx| app.set_pictures(*v, cx)))
     }
 
     /// Keeps the proxy password in the keychain, or removes it when unused.
@@ -732,6 +762,14 @@ impl AppView {
                     .cursor_pointer()
                     .when(active, |d| d.bg(theme.list_active))
                     .when(!active, |d| d.hover(|d| d.bg(theme.accent)))
+                    .children(super::art::icon(
+                        if self.servers.contains_key(&id) {
+                            crate::art::Art::ServerOnline
+                        } else {
+                            crate::art::Art::ServerOffline
+                        },
+                        24.,
+                    ))
                     .child(
                         div()
                             .size(px(8.))
@@ -843,6 +881,7 @@ impl AppView {
                 .items_center()
                 .justify_center()
                 .gap_3()
+                .children(super::art::picture(crate::art::Art::ManagerLogo, 486.))
                 .child(
                     div()
                         .text_xl()
@@ -861,6 +900,7 @@ impl AppView {
                         .primary()
                         .on_click(cx.listener(|app, _, w, cx| app.edit_server(None, w, cx))),
                 )
+                .child(div().pt_4().child(self.pictures_checkbox(cx)))
                 .into_any_element();
         };
         if let Some(view) = self.servers.get(&id) {
@@ -932,6 +972,8 @@ impl AppView {
             .items_center()
             .justify_center()
             .gap_3()
+            .children(super::art::picture(crate::art::Art::ManagerLogo, 486.))
+            .children(super::art::icon(crate::art::Art::VpnServer, 48.))
             .child(
                 div()
                     .text_xl()
@@ -951,6 +993,7 @@ impl AppView {
                     .disabled(busy)
                     .on_click(cx.listener(move |app, _, w, cx| app.connect(id, None, w, cx))),
             )
+            .child(div().pt_4().child(self.pictures_checkbox(cx)))
             .into_any_element()
     }
 }

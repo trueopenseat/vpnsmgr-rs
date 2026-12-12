@@ -285,7 +285,8 @@ pub fn run(action: &Action, row: &Value, env: &Env, window: &mut Window, cx: &mu
                 let _ = cx.update_window(window_handle, |_, window, cx| match r {
                     Ok(v) => {
                         let rows = crate::spec::related_rows(&v, rows_key, &selected, keep);
-                        show_table(&env.host, &title, columns(), rows, window, cx);
+                        let icon = crate::art::row_icon(method);
+                        show_table(&env.host, &title, columns(), rows, icon, window, cx);
                     }
                     Err(e) => toast(&env.host, e, ToastKind::Error, cx),
                 });
@@ -360,11 +361,12 @@ pub fn show_table(
     title: &str,
     columns: Vec<crate::spec::Column>,
     rows: Vec<Value>,
+    icon: Option<crate::art::RowIcon>,
     window: &mut Window,
     cx: &mut App,
 ) {
     let content = cx
-        .new(|cx| TableBlock::new(columns, rows, window, cx))
+        .new(|cx| TableBlock::new(columns, rows, icon, window, cx))
         .into();
     let h = host.clone();
     host.update(cx, |m, cx| {
@@ -395,11 +397,22 @@ impl TableBlock {
     fn new(
         columns: Vec<crate::spec::Column>,
         rows: Vec<Value>,
+        icon: Option<crate::art::RowIcon>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let empty = rows.is_empty();
-        let table = cx.new(|cx| TableState::new(super::table::Rows { columns, rows }, window, cx));
+        let table = cx.new(|cx| {
+            TableState::new(
+                super::table::Rows {
+                    columns,
+                    rows,
+                    icon,
+                },
+                window,
+                cx,
+            )
+        });
         TableBlock { table, empty }
     }
 }

@@ -69,6 +69,10 @@ After you connect as the server administrator, the app asks the official
 SoftEther update service whether a newer build exists and shows a banner if
 so. Turn this off under **About…**.
 
+The official manager's icons and pictures (SoftEther VPN, Apache License
+2.0) are shown by default; turn them off with **Show icons and pictures** on
+the connection screen or under **About…**.
+
 Lists refresh while you look at them. Double-click a row for its main action,
 for example opening a virtual hub.
 

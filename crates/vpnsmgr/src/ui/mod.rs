@@ -2,6 +2,7 @@
 
 pub mod actions;
 pub mod app;
+pub mod art;
 pub mod certgen;
 pub mod dashboard;
 pub mod files;

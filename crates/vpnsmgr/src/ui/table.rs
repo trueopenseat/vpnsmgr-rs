@@ -1,6 +1,7 @@
 //! A table of JSON rows with `spec::Column`s.
 
 use crate::spec::Column;
+use gpui_kit::component::h_flex;
 use gpui_kit::component::table::{Column as TableColumn, TableDelegate, TableState};
 use gpui_kit::*;
 use serde_json::Value;
@@ -8,6 +9,8 @@ use serde_json::Value;
 pub struct Rows {
     pub columns: Vec<Column>,
     pub rows: Vec<Value>,
+    /// The icon before each row's first cell, when pictures are on.
+    pub icon: Option<crate::art::RowIcon>,
 }
 
 impl TableDelegate for Rows {
@@ -28,7 +31,15 @@ impl TableDelegate for Rows {
         _: &mut Window,
         _: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
-        div().truncate().child(self.text(row, col))
+        let icon = match (col, self.icon, self.rows.get(row)) {
+            (0, Some(f), Some(r)) => super::art::icon(f(r), 16.),
+            _ => None,
+        };
+        h_flex()
+            .gap_1p5()
+            .min_w_0()
+            .children(icon)
+            .child(div().truncate().child(self.text(row, col)))
     }
     fn cell_label(&self, row: usize, col: usize, _: &App) -> Option<SharedString> {
         Some(self.text(row, col).into())

@@ -283,6 +283,8 @@ impl Render for Dashboard {
             .child(
                 h_flex()
                     .items_center()
+                    .gap_3()
+                    .children(super::art::icon(crate::art::Art::VpnServer, 32.))
                     .child(
                         div()
                             .text_xl()

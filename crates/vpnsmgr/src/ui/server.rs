@@ -179,7 +179,15 @@ impl ServerView {
                 cx.new(|cx| Dashboard::new(env, label, commands, easy_setup, cx))
                     .into()
             }
-            Nav::Page(p) => cx.new(|cx| PageView::new(*p, env, window, cx)).into(),
+            Nav::Page(p) => {
+                let title = self.nav[ix].0;
+                cx.new(|cx| {
+                    let mut v = PageView::new(*p, env, window, cx);
+                    v.nav_title = title;
+                    v
+                })
+                .into()
+            }
         });
         cx.notify();
     }
@@ -213,7 +221,14 @@ impl Render for ServerView {
                     })
                     .when(!active, |d| d.hover(|d| d.bg(theme.accent)))
                     .text_color(theme.foreground)
-                    .child(*name)
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .children(
+                                crate::art::page_icon(name).and_then(|a| super::art::icon(a, 16.)),
+                            )
+                            .child(*name),
+                    )
                     .on_click(cx.listener(move |v, _, w, cx| v.select(i, w, cx))),
             );
         }
