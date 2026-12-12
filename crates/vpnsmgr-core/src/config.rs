@@ -177,7 +177,12 @@ impl Profiles {
         std::fs::write(&tmp, text)?;
         std::fs::rename(&tmp, path)
     }
+    /// `VPNSMGR_CONFIG` if set, else `servers.toml` in the system's
+    /// configuration folder for the app.
     pub fn default_path() -> PathBuf {
+        if let Some(p) = std::env::var_os("VPNSMGR_CONFIG") {
+            return PathBuf::from(p);
+        }
         directories::ProjectDirs::from("org", "trueopenseat", "vpnsmgr")
             .map(|d| d.config_dir().to_path_buf())
             .unwrap_or_else(|| PathBuf::from("."))
