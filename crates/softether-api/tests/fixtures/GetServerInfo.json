@@ -1,0 +1,19 @@
+{
+  "ServerProductName_str": "serverproductname",
+  "ServerVersionString_str": "serverversionstring",
+  "ServerBuildInfoString_str": "serverbuildinfostring",
+  "ServerVerInt_u32": 0,
+  "ServerBuildInt_u32": 0,
+  "ServerHostName_str": "serverhostname",
+  "ServerType_u32": 0,
+  "ServerBuildDate_dt": "2024-08-01T12:24:36.123",
+  "ServerFamilyName_str": "serverfamilyname",
+  "OsType_u32": 0,
+  "OsServicePack_u32": 0,
+  "OsSystemName_str": "ossystemname",
+  "OsProductName_str": "osproductname",
+  "OsVendorName_str": "osvendorname",
+  "OsVersion_str": "osversion",
+  "KernelName_str": "kernelname",
+  "KernelVersion_str": "kernelversion"
+}

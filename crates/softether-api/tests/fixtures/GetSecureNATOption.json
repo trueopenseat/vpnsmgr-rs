@@ -1,0 +1,22 @@
+{
+  "RpcHubName_str": "rpchubname",
+  "MacAddress_bin": "SGVsbG8gV29ybGQ=",
+  "Ip_ip": "192.168.0.1",
+  "Mask_ip": "255.255.255.255",
+  "UseNat_bool": false,
+  "Mtu_u32": 0,
+  "NatTcpTimeout_u32": 0,
+  "NatUdpTimeout_u32": 0,
+  "UseDhcp_bool": false,
+  "DhcpLeaseIPStart_ip": "192.168.0.1",
+  "DhcpLeaseIPEnd_ip": "192.168.0.1",
+  "DhcpSubnetMask_ip": "255.255.255.255",
+  "DhcpExpireTimeSpan_u32": 0,
+  "DhcpGatewayAddress_ip": "192.168.0.1",
+  "DhcpDnsServerAddress_ip": "192.168.0.1",
+  "DhcpDnsServerAddress2_ip": "192.168.0.1",
+  "DhcpDomainName_str": "dhcpdomainname",
+  "SaveLog_bool": false,
+  "ApplyDhcpPushRoutes_bool": false,
+  "DhcpPushRoutes_str": "dhcppushroutes"
+}

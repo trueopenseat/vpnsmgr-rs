@@ -1,0 +1,8 @@
+{
+  "HubName_str": "hubname",
+  "AdminPasswordPlainText_str": "adminpasswordplaintext",
+  "Online_bool": false,
+  "MaxSession_u32": 0,
+  "NoEnum_bool": false,
+  "HubType_u32": 0
+}

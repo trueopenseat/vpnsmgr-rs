@@ -1,0 +1,19 @@
+{
+  "CapsList": [
+    {
+      "CapsName_str": "capsname",
+      "CapsValue_u32": 0,
+      "CapsDescrption_utf": "capsdescrption"
+    },
+    {
+      "CapsName_str": "capsname",
+      "CapsValue_u32": 0,
+      "CapsDescrption_utf": "capsdescrption"
+    },
+    {
+      "CapsName_str": "capsname",
+      "CapsValue_u32": 0,
+      "CapsDescrption_utf": "capsdescrption"
+    }
+  ]
+}
