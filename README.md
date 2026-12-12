@@ -2,24 +2,103 @@
 
 A cross-platform **SoftEther VPN Server Manager** for Windows, Linux and macOS,
 written in Rust with [gpui](https://gpui-kit.com). It manages `vpnserver` and
-`vpnbridge` through the server's built-in JSON-RPC API.
+`vpnbridge` through the server's built-in JSON-RPC API and covers everything
+the official Windows manager does: every server and virtual hub setting, Easy
+setup, and the certificate tool. [COVERAGE.md](COVERAGE.md) maps the official
+manager's features to screens here.
 
-> Status: in development.
+![Dashboard](docs/screenshots/dashboard.png)
+
+| | |
+|---|---|
+| ![Virtual hub](docs/screenshots/hub.png) | ![Easy setup](docs/screenshots/easy-setup.png) |
+
+## Download
+
+Builds for each release are on the
+[Releases](https://github.com/trueopenseat/vpnsmgr-rs/releases) page, with a
+`SHA256SUMS.txt`:
+
+| System | File |
+|---|---|
+| Windows x64 | `vpnsmgr-<version>-x86_64-pc-windows-msvc.zip` |
+| Windows ARM64 | `vpnsmgr-<version>-aarch64-pc-windows-msvc.zip` |
+| Linux x64 | `vpnsmgr-<version>-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux ARM64 | `vpnsmgr-<version>-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS Intel | `vpnsmgr-<version>-x86_64-apple-darwin.tar.gz` |
+| macOS Apple Silicon | `vpnsmgr-<version>-aarch64-apple-darwin.tar.gz` |
+
+- **Windows:** unzip and run `vpnsmgr.exe`.
+- **Linux:** unpack and run `vpnsmgr`. To get a menu entry, copy
+  `org.trueopenseat.vpnsmgr.desktop` to `~/.local/share/applications/` and
+  the `.png` to `~/.local/share/icons/`, with `vpnsmgr` on your `PATH`.
+- **macOS:** unpack and move *VPN Server Manager.app* to Applications. The
+  app is not notarized, so the first time, right-click it and choose
+  **Open**.
 
 ## Requirements
 
-- SoftEther VPN Server/Bridge **4.29 or newer** with the JSON-RPC API enabled
-  (the default; it is off only if `DisableJsonRpcWebApi` is `true`).
+- SoftEther VPN Server or Bridge **4.29 or newer** with the JSON-RPC API
+  enabled. It is on by default and off only when `DisableJsonRpcWebApi` is
+  `true` in the server's configuration.
 - A GPU driver: Metal (macOS), DirectX 11 (Windows) or Vulkan (Linux).
   Headless VMs and some remote-desktop sessions may not provide one.
-- Linux runtime libraries (present on every desktop install): Vulkan loader,
-  Wayland or X11, xkbcommon, fontconfig, freetype.
+- Linux runtime libraries, present on every desktop install: the Vulkan
+  loader, Wayland or X11, xkbcommon, fontconfig and freetype. File dialogs
+  use xdg-desktop-portal. Without it, downloads go to your Downloads folder.
+
+## Using it
+
+1. **New…** adds a server: host, port (443, 992, 1194 or 5555 on a default
+   install), and whether you log in as the server administrator or as one
+   virtual hub's administrator. A proxy (HTTP, SOCKS4, SOCKS5) can be set
+   per server.
+2. On the first connection the app shows the server certificate's SHA-256
+   fingerprint. Compare it with the one on the server: `vpncmd` →
+   `ServerCertGet`, or the official manager. Confirm, and the fingerprint is
+   pinned. If the server later presents a different certificate, the app
+   says so and asks again.
+3. Passwords you choose to remember go to the system keychain (Windows
+   Credential Manager, macOS Keychain, Secret Service on Linux), never into
+   the settings file.
+
+Lists refresh while you look at them. Double-click a row for its main action,
+for example opening a virtual hub.
 
 ## Building from source
 
 ```sh
-./scripts/linux-deps.sh     # Linux only: build dependencies
+./scripts/linux-deps.sh     # Linux only: build dependencies (Debian/Ubuntu)
 cargo build --release -p vpnsmgr
+```
+
+The toolchain version is pinned in `rust-toolchain.toml`.
+`scripts/package.sh <target> <version>` builds the release archive for a
+target.
+
+### Tests
+
+```sh
+cargo test --workspace
+```
+
+Live tests run against a real server built from upstream:
+
+```sh
+scripts/live-server.sh /tmp/se livepw 5555
+VPNSMGR_LIVE_PASSWORD=livepw cargo test -p softether-api --test live -- --ignored
+VPNSMGR_LIVE_PASSWORD=livepw cargo test -p vpnsmgr --test live_pages -- --ignored
+VPNSMGR_LIVE_PASSWORD=livepw cargo test -p vpnsmgr --test live_setup -- --ignored --test-threads=1
+```
+
+### Regenerating the API code
+
+`crates/softether-api/src/generated/` is generated from the upstream C# client
+in `developer_tools/vpnserver-jsonrpc-codegen/VpnServerRpc`:
+
+```sh
+cargo run -p codegen -- <SoftEtherVPN>/developer_tools/vpnserver-jsonrpc-codegen/VpnServerRpc \
+  crates/softether-api/src/generated <upstream commit>
 ```
 
 ## License
