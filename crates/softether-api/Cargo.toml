@@ -4,6 +4,8 @@ description = "Typed async client for the SoftEther VPN Server JSON-RPC API"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 serde.workspace = true
@@ -15,3 +17,14 @@ rustls.workspace = true
 base64.workspace = true
 sha2.workspace = true
 chrono.workspace = true
+axum = { version = "0.8.9", optional = true }
+axum-server = { version = "0.9.2", features = ["tls-rustls-no-provider"], optional = true }
+rcgen = { version = "0.14.12", optional = true }
+
+[features]
+## Mock HTTPS JSON-RPC server for tests (used by this crate and the app).
+test-util = ["dep:axum", "dep:axum-server", "dep:rcgen"]
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full"] }
+softether-api = { path = ".", features = ["test-util"] }

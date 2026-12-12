@@ -71,3 +71,13 @@ fn bin_base64() {
     let empty: Bin = serde_json::from_value(json!(null)).unwrap();
     assert!(empty.0.is_empty());
 }
+
+#[test]
+fn unknown_fields_survive_roundtrip() {
+    let v = json!({"HubName_str": "x", "MemberPassword_bin": "AAEC", "Future_u32": 5});
+    let i: EnumHubItem = serde_json::from_value(v).unwrap();
+    let back = serde_json::to_value(&i).unwrap();
+    assert_eq!(back["MemberPassword_bin"], "AAEC");
+    assert_eq!(back["Future_u32"], 5);
+    assert_eq!(back["HubName_str"], "x");
+}

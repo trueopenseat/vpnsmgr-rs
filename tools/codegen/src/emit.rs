@@ -61,6 +61,9 @@ pub fn emit_types(model: &Model) -> String {
                 f.json_name, f.rust_name, f.rust_type
             );
         }
+        o.push_str(
+            "    /// Fields this version does not know about, sent back unchanged.\n    #[serde(flatten, skip_serializing_if = \"serde_json::Map::is_empty\")]\n    pub extra: serde_json::Map<String, serde_json::Value>,\n",
+        );
         o.push_str("}\n\n");
     }
     o

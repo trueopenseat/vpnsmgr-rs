@@ -685,6 +685,9 @@ pub struct Access {
     /// The specified URL will be mandatory replied to the client as a response for TCP connecting request packets which matches the conditions of this access list entry via this Virtual Hub. To use this setting, you can enforce the web browser of the VPN Client computer to show the specified web site when that web browser tries to access the specific IP address.
     #[serde(rename = "RedirectUrl_str")]
     pub redirect_url: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Add an item to Access List
@@ -697,6 +700,9 @@ pub struct AddAccess {
     /// Access list (Must be a single item)
     #[serde(rename = "AccessListSingle")]
     pub access_list_single: Vec<Access>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Add CA to HUB
@@ -709,6 +715,9 @@ pub struct HubAddCA {
     /// The body of the X.509 certificate
     #[serde(rename = "Cert_bin")]
     pub cert: Bin,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// CRL entry
@@ -748,6 +757,9 @@ pub struct Crl {
     /// SHA1 Digest, optional
     #[serde(rename = "DigestSHA1_bin")]
     pub digest_sha1: Bin,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// EtherIP key list entry
@@ -766,6 +778,9 @@ pub struct EtherIpId {
     /// Specify the password to login to the destination Virtual Hub.
     #[serde(rename = "Password_str")]
     pub password: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Layer-3 virtual interface
@@ -784,6 +799,9 @@ pub struct L3If {
     /// Subnet mask
     #[serde(rename = "SubnetMask_ip")]
     pub subnet_mask: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Layer-3 switch
@@ -793,6 +811,9 @@ pub struct L3Sw {
     /// Layer-3 Switch name
     #[serde(rename = "Name_str")]
     pub name: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Routing table
@@ -814,6 +835,9 @@ pub struct L3Table {
     /// Metric
     #[serde(rename = "Metric_u32")]
     pub metric: u32,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Generic parameter to contain u32, u64, ascii_string and unicode string
@@ -832,6 +856,9 @@ pub struct Test {
     /// An UTF-8 string field
     #[serde(rename = "UniStrValue_utf")]
     pub uni_str_value: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Local Bridge list item
@@ -853,6 +880,9 @@ pub struct LocalBridge {
     /// Specify true if you are using a tap device rather than a network adapter for the bridge destination (only supported for Linux versions).
     #[serde(rename = "TapMode_bool")]
     pub tap_mode: bool,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Create, configure, and get the group
@@ -1015,6 +1045,9 @@ pub struct SetGroup {
     /// Security policy: Whether version 3.0 (must be true)
     #[serde(rename = "policy:Ver3_bool")]
     pub policy_ver3: bool,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Create a HUB
@@ -1039,6 +1072,9 @@ pub struct CreateHub {
     /// Type of the Virtual Hub (Valid only for Clustered VPN Servers)
     #[serde(rename = "HubType_u32")]
     pub hub_type: HubType,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Create and set of link
@@ -1207,6 +1243,9 @@ pub struct CreateLink {
     /// Security policy: Whether version 3.0 (must be true)
     #[serde(rename = "policy:Ver3_bool")]
     pub policy_ver3: bool,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Listener
@@ -1219,6 +1258,9 @@ pub struct Listener {
     /// Active state
     #[serde(rename = "Enable_bool")]
     pub enable: bool,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Create, configure, and get the user
@@ -1417,6 +1459,9 @@ pub struct SetUser {
     /// Security policy: Whether version 3.0 (must be true)
     #[serde(rename = "policy:Ver3_bool")]
     pub policy_ver3: bool,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Delete the access list
@@ -1429,6 +1474,9 @@ pub struct DeleteAccess {
     /// ID
     #[serde(rename = "Id_u32")]
     pub id: u32,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Delete the CA of HUB
@@ -1441,6 +1489,9 @@ pub struct HubDeleteCA {
     /// Certificate key id to be deleted
     #[serde(rename = "Key_u32")]
     pub key: u32,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Deleting a user or group
@@ -1453,6 +1504,9 @@ pub struct DeleteUser {
     /// User or group name
     #[serde(rename = "Name_str")]
     pub name: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Delete the HUB
@@ -1462,6 +1516,9 @@ pub struct DeleteHub {
     /// The Virtual Hub name
     #[serde(rename = "HubName_str")]
     pub hub_name: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Delete the table
@@ -1474,6 +1531,9 @@ pub struct DeleteTable {
     /// Key ID
     #[serde(rename = "Key_u32")]
     pub key: u32,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Specify the Link
@@ -1486,6 +1546,9 @@ pub struct Link {
     /// The name of the cascade connection
     #[serde(rename = "AccountName_utf")]
     pub account_name: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Disconnect the session
@@ -1498,6 +1561,9 @@ pub struct DeleteSession {
     /// Session name
     #[serde(rename = "Name_str")]
     pub name: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Specify the HUB
@@ -1507,6 +1573,9 @@ pub struct Hub {
     /// The Virtual Hub name
     #[serde(rename = "HubName_str")]
     pub hub_name: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Disconnect a connection
@@ -1516,6 +1585,9 @@ pub struct DisconnectConnection {
     /// Connection name
     #[serde(rename = "Name_str")]
     pub name: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Enumeration of the access list
@@ -1528,6 +1600,9 @@ pub struct EnumAccessList {
     /// Access list
     #[serde(rename = "AccessList")]
     pub access_list: Vec<Access>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// CA enumeration items of HUB
@@ -1546,6 +1621,9 @@ pub struct HubEnumCAItem {
     /// Expiration date
     #[serde(rename = "Expires_dt")]
     pub expires: Dt,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// CA enumeration of HUB
@@ -1558,6 +1636,9 @@ pub struct HubEnumCA {
     /// The list of CA
     #[serde(rename = "CAList")]
     pub ca_list: Vec<HubEnumCAItem>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Connection enumeration items
@@ -1582,6 +1663,9 @@ pub struct EnumConnectionItem {
     /// Connection type
     #[serde(rename = "Type_u32")]
     pub type_: ConnectionType,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Connection enumeration
@@ -1594,6 +1678,9 @@ pub struct EnumConnection {
     /// Connection list
     #[serde(rename = "ConnectionList")]
     pub connection_list: Vec<EnumConnectionItem>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Enum CRL Item
@@ -1606,6 +1693,9 @@ pub struct EnumCrlItem {
     /// The contents of the CRL item
     #[serde(rename = "CrlInfo_utf")]
     pub crl_info: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Enum CRL
@@ -1618,6 +1708,9 @@ pub struct EnumCrl {
     /// CRL list
     #[serde(rename = "CRLList")]
     pub crl_list: Vec<EnumCrlItem>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// RPC_ENUM_DHCP_ITEM
@@ -1645,6 +1738,9 @@ pub struct EnumDhcpItem {
     /// Host name
     #[serde(rename = "Hostname_str")]
     pub hostname: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// RPC_ENUM_DHCP
@@ -1657,6 +1753,9 @@ pub struct EnumDhcp {
     /// DHCP Item
     #[serde(rename = "DhcpTable")]
     pub dhcp_table: Vec<EnumDhcpItem>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// EtherIP setting list
@@ -1666,6 +1765,9 @@ pub struct EnumEtherIpId {
     /// Setting list
     #[serde(rename = "Settings")]
     pub settings: Vec<EtherIpId>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Ethernet Network Adapters list item
@@ -1678,6 +1780,9 @@ pub struct EnumEthItem {
     /// Network connection name (description)
     #[serde(rename = "NetworkConnectionName_utf")]
     pub network_connection_name: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Ethernet Network Adapters list
@@ -1687,6 +1792,9 @@ pub struct EnumEth {
     /// Ethernet Network Adapters list
     #[serde(rename = "EthList")]
     pub eth_list: Vec<EnumEthItem>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Server farm members enumeration items
@@ -1726,6 +1834,9 @@ pub struct EnumFarmItem {
     /// Number of assigned bridge licenses
     #[serde(rename = "AssignedBridgeLicense_u32")]
     pub assigned_bridge_license: u32,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Server farm member enumeration
@@ -1738,6 +1849,9 @@ pub struct EnumFarm {
     /// Cluster Members list
     #[serde(rename = "FarmMemberList")]
     pub farm_member_list: Vec<EnumFarmItem>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Enumeration items in the group
@@ -1759,6 +1873,9 @@ pub struct EnumGroupItem {
     /// Access denied
     #[serde(rename = "DenyAccess_bool")]
     pub deny_access: bool,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Group enumeration
@@ -1771,6 +1888,9 @@ pub struct EnumGroup {
     /// Group list
     #[serde(rename = "GroupList")]
     pub group_list: Vec<EnumGroupItem>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Enumeration items of HUB
@@ -1840,6 +1960,9 @@ pub struct EnumHubItem {
     /// Unicast bytes (Send)
     #[serde(rename = "Ex.Send.UnicastCount_u64")]
     pub ex_send_unicast_count: u64,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Enumeration of HUB
@@ -1852,6 +1975,9 @@ pub struct EnumHub {
     /// Virtual Hubs
     #[serde(rename = "HubList")]
     pub hub_list: Vec<EnumHubItem>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Enumeration items of IP table
@@ -1882,6 +2008,9 @@ pub struct EnumIpTableItem {
     /// Remote host name
     #[serde(rename = "RemoteHostname_str")]
     pub remote_hostname: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Enumeration of IP table
@@ -1894,6 +2023,9 @@ pub struct EnumIpTable {
     /// MAC table
     #[serde(rename = "IpTable")]
     pub ip_table: Vec<EnumIpTableItem>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Layer-3 interface enumeration
@@ -1906,6 +2038,9 @@ pub struct EnumL3If {
     /// Layer-3 interface list
     #[serde(rename = "L3IFList")]
     pub l3_if_list: Vec<L3If>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Layer-3 switch enumeration item
@@ -1927,6 +2062,9 @@ pub struct EnumL3SwItem {
     /// Online flag
     #[serde(rename = "Online_bool")]
     pub online: bool,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Layer-3 switch enumeration
@@ -1936,6 +2074,9 @@ pub struct EnumL3Sw {
     /// Layer-3 switch list
     #[serde(rename = "L3SWList")]
     pub l3_sw_list: Vec<EnumL3SwItem>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Routing table enumeration
@@ -1948,6 +2089,9 @@ pub struct EnumL3Table {
     /// Routing table item list
     #[serde(rename = "L3Table")]
     pub l3_table: Vec<L3Table>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Cascade Connection Enumeration
@@ -1975,6 +2119,9 @@ pub struct EnumLinkItem {
     /// The Virtual Hub name
     #[serde(rename = "TargetHubName_str")]
     pub target_hub_name: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Enumeration of the link
@@ -1990,6 +2137,9 @@ pub struct EnumLink {
     /// The list of cascade connections
     #[serde(rename = "LinkList")]
     pub link_list: Vec<EnumLinkItem>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// List of listeners item
@@ -2005,6 +2155,9 @@ pub struct ListenerListItem {
     /// The flag to indicate if the error occurred on the listener port
     #[serde(rename = "Errors_bool")]
     pub errors: bool,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// List of listeners
@@ -2014,6 +2167,9 @@ pub struct ListenerList {
     /// List of listener items
     #[serde(rename = "ListenerList")]
     pub listener_list: Vec<ListenerListItem>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Local Bridge enumeration
@@ -2023,6 +2179,9 @@ pub struct EnumLocalBridge {
     /// Local Bridge list
     #[serde(rename = "LocalBridgeList")]
     pub local_bridge_list: Vec<LocalBridge>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Log file enumeration
@@ -2041,6 +2200,9 @@ pub struct EnumLogFileItem {
     /// Last write date
     #[serde(rename = "UpdatedTime_dt")]
     pub updated_time: Dt,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Log file enumeration
@@ -2050,6 +2212,9 @@ pub struct EnumLogFile {
     /// Log file list
     #[serde(rename = "LogFiles")]
     pub log_files: Vec<EnumLogFileItem>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Enumeration items of the MAC table
@@ -2080,6 +2245,9 @@ pub struct EnumMacTableItem {
     /// VLAN ID
     #[serde(rename = "VlanId_u32")]
     pub vlan_id: u32,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Enumeration of the MAC table
@@ -2092,6 +2260,9 @@ pub struct EnumMacTable {
     /// MAC table
     #[serde(rename = "MacTable")]
     pub mac_table: Vec<EnumMacTableItem>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// VpnRpcEnumNat List Item
@@ -2137,6 +2308,9 @@ pub struct EnumNatItem {
     /// TCP state
     #[serde(rename = "TcpStatus_u32")]
     pub tcp_status: NatTcpState,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// RPC_ENUM_NAT
@@ -2149,6 +2323,9 @@ pub struct EnumNat {
     /// NAT item
     #[serde(rename = "NatTable")]
     pub nat_table: Vec<EnumNatItem>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Enumeration item of VPN session
@@ -2215,6 +2392,9 @@ pub struct EnumSessionItem {
     /// Last communication date and time
     #[serde(rename = "LastCommTime_dt")]
     pub last_comm_time: Dt,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Enumerate VPN sessions
@@ -2227,6 +2407,9 @@ pub struct EnumSession {
     /// VPN sessions list
     #[serde(rename = "SessionList")]
     pub session_list: Vec<EnumSessionItem>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Enumeration item of user
@@ -2290,6 +2473,9 @@ pub struct EnumUserItem {
     /// Unicast bytes (Send)
     #[serde(rename = "Ex.Send.UnicastCount_u64")]
     pub ex_send_unicast_count: u64,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Enumeration of user
@@ -2302,6 +2488,9 @@ pub struct EnumUser {
     /// User list
     #[serde(rename = "UserList")]
     pub user_list: Vec<EnumUserItem>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Source IP Address Limit List Item
@@ -2326,6 +2515,9 @@ pub struct Ac {
     /// Subnet mask, valid only if Masked_bool == true
     #[serde(rename = "SubnetMask_ip")]
     pub subnet_mask: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Source IP Address Limit List
@@ -2338,6 +2530,9 @@ pub struct AcList {
     /// Source IP Address Limit List
     #[serde(rename = "ACList")]
     pub ac_list: Vec<Ac>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Message
@@ -2350,6 +2545,9 @@ pub struct Msg {
     /// Message (Unicode strings acceptable)
     #[serde(rename = "Msg_bin")]
     pub msg: Bin,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Get / Set the Azure state
@@ -2362,6 +2560,9 @@ pub struct AzureStatus {
     /// Whether connection to VPN Azure Cloud Server is established
     #[serde(rename = "IsConnected_bool")]
     pub is_connected: bool,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Local Bridge support information
@@ -2374,6 +2575,9 @@ pub struct BridgeSupport {
     /// Whether WinPcap is necessary to install
     #[serde(rename = "IsWinPcapNeeded_bool")]
     pub is_win_pcap_needed: bool,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Get the CA of HUB
@@ -2389,6 +2593,9 @@ pub struct HubGetCA {
     /// The body of the X.509 certificate
     #[serde(rename = "Cert_bin")]
     pub cert: Bin,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Caps item of the VPN Server
@@ -2404,6 +2611,9 @@ pub struct Caps {
     /// Descrption
     #[serde(rename = "CapsDescrption_utf")]
     pub caps_descrption: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Caps list of the VPN Server
@@ -2413,6 +2623,9 @@ pub struct Capslist {
     /// Caps list of the VPN Server
     #[serde(rename = "CapsList")]
     pub caps_list: Vec<Caps>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Config operation
@@ -2425,6 +2638,9 @@ pub struct Config {
     /// File data
     #[serde(rename = "FileData_bin")]
     pub file_data: Bin,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Connection information
@@ -2467,6 +2683,9 @@ pub struct ConnectionInfo {
     /// Client build number
     #[serde(rename = "ClientBuild_u32")]
     pub client_build: u32,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// The current status of the DDNS
@@ -2500,6 +2719,9 @@ pub struct DDnsClientStatus {
     /// Current IPv6 address of the VPN Server
     #[serde(rename = "CurrentIPv6_str")]
     pub current_ipv6: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Internet connection settings
@@ -2521,6 +2743,9 @@ pub struct InternetSetting {
     /// Proxy server password
     #[serde(rename = "ProxyPassword_str")]
     pub proxy_password: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Administration options
@@ -2536,6 +2761,9 @@ pub struct AdminOptionItem {
     /// Descrption
     #[serde(rename = "Descrption_utf")]
     pub descrption: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Administration options list
@@ -2548,6 +2776,9 @@ pub struct AdminOption {
     /// List data
     #[serde(rename = "AdminOptionList")]
     pub admin_option_list: Vec<AdminOptionItem>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Connection state to the controller
@@ -2584,6 +2815,9 @@ pub struct FarmConnectionStatus {
     /// Connection failure count
     #[serde(rename = "NumFailed_u32")]
     pub num_failed: u32,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// HUB item of each farm member
@@ -2596,6 +2830,9 @@ pub struct FarmHub {
     /// Dynamic HUB
     #[serde(rename = "DynamicHub_bool")]
     pub dynamic_hub: bool,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Server farm member information acquisition
@@ -2644,6 +2881,9 @@ pub struct FarmInfo {
     /// Performance Standard Ratio
     #[serde(rename = "Weight_u32")]
     pub weight: u32,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Server farm configuration
@@ -2677,6 +2917,9 @@ pub struct Farm {
     /// Valid only for Cluster Controller server. By specifying true, the VPN Server will operate only as a controller on the cluster and it will always distribute general VPN Client connections to members other than itself. This function is used in high-load environments.
     #[serde(rename = "ControllerOnly_bool")]
     pub controller_only: bool,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// HUB log settings
@@ -2701,6 +2944,9 @@ pub struct HubLog {
     /// Specify the save contents of the packet logs (uint * 16 array). The index numbers: TcpConnection = 0, TcpAll = 1, DHCP = 2, UDP = 3, ICMP = 4, IP = 5, ARP = 6, Ethernet = 7.
     #[serde(rename = "PacketLogConfig_u32")]
     pub packet_log_config: Vec<PacketLogSetting>,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// RADIUS server options
@@ -2722,6 +2968,9 @@ pub struct Radius {
     /// Radius retry interval
     #[serde(rename = "RadiusRetryInterval_u32")]
     pub radius_retry_interval: u32,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Get the state HUB
@@ -2800,6 +3049,9 @@ pub struct HubStatus {
     /// Number of logins
     #[serde(rename = "NumLogin_u32")]
     pub num_login: u32,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// List of services provided by IPsec server
@@ -2821,6 +3073,9 @@ pub struct IPsecServices {
     /// Specify the default Virtual HUB in a case of omitting the name of HUB on the Username. Users should specify their username such as "Username@Target Virtual HUB Name" to connect this L2TP Server. If the designation of the Virtual Hub is omitted, the above HUB will be used as the target.
     #[serde(rename = "L2TP_DefaultHub_str")]
     pub l2tp_default_hub: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Keep Alive settings
@@ -2842,6 +3097,9 @@ pub struct Keep {
     /// Interval Between Packets Sends (Seconds)
     #[serde(rename = "KeepConnectInterval_u32")]
     pub keep_connect_interval: u32,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Get the link state
@@ -2965,6 +3223,9 @@ pub struct LinkStatus {
     /// VLAN ID
     #[serde(rename = "VLanId_u32")]
     pub v_lan_id: u32,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Setting of SSTP and OpenVPN
@@ -2980,6 +3241,9 @@ pub struct OpenVpnSstpConfig {
     /// pecify true to enable the Microsoft SSTP VPN Clone Server Function. Specify false to disable.
     #[serde(rename = "EnableSSTP_bool")]
     pub enable_sstp: bool,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Virtual host option
@@ -3046,6 +3310,9 @@ pub struct VhOption {
     /// Specify the static routing table to push. Example: "192.168.5.0/255.255.255.0/192.168.4.254, 10.0.0.0/255.0.0.0/192.168.4.253" Split multiple entries (maximum: 64 entries) by comma or space characters. Each entry must be specified in the "IP network address/subnet mask/gateway IP address" format. This Virtual DHCP Server can push the classless static routes (RFC 3442) with DHCP reply messages to VPN clients. Whether or not a VPN client can recognize the classless static routes (RFC 3442) depends on the target VPN client software. SoftEther VPN Client and OpenVPN Client are supporting the classless static routes. On L2TP/IPsec and MS-SSTP protocols, the compatibility depends on the implementation of the client software. You can realize the split tunneling if you clear the default gateway field on the Virtual DHCP Server options. On the client side, L2TP/IPsec and MS-SSTP clients need to be configured not to set up the default gateway for the split tunneling usage. You can also push the classless static routes (RFC 3442) by your existing external DHCP server. In that case, disable the Virtual DHCP Server function on SecureNAT, and you need not to set up the classless routes on this API. See the RFC 3442 to understand the classless routes.
     #[serde(rename = "DhcpPushRoutes_str")]
     pub dhcp_push_routes: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// RPC_NAT_STATUS
@@ -3076,6 +3343,9 @@ pub struct NatStatus {
     /// Whether the NAT is operating in the Raw IP Mode
     #[serde(rename = "IsRawIpMode_bool")]
     pub is_raw_ip_mode: bool,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Key pair
@@ -3088,6 +3358,9 @@ pub struct KeyPair {
     /// The body of the private key
     #[serde(rename = "Key_bin")]
     pub key: Bin,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Single string value
@@ -3097,6 +3370,9 @@ pub struct Str {
     /// A string value
     #[serde(rename = "String_str")]
     pub string: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// VPN Server Information
@@ -3154,6 +3430,9 @@ pub struct ServerInfo {
     /// Kernel version
     #[serde(rename = "KernelVersion_str")]
     pub kernel_version: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Server status
@@ -3268,6 +3547,9 @@ pub struct ServerStatus {
     /// Memory information: Free Phys
     #[serde(rename = "FreePhys_u64")]
     pub free_phys: u64,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// VPN Session status
@@ -3427,6 +3709,9 @@ pub struct SessionStatus {
     /// Unique ID
     #[serde(rename = "UniqueId_bin")]
     pub unique_id: Bin,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Set the special listener
@@ -3439,6 +3724,9 @@ pub struct SpecialListener {
     /// The flag to activate the VPN over DNS function
     #[serde(rename = "VpnOverDnsListener_bool")]
     pub vpn_over_dns_listener: bool,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Syslog configuration
@@ -3454,6 +3742,9 @@ pub struct SyslogSetting {
     /// Specify the port number of the syslog server
     #[serde(rename = "Port_u32")]
     pub port: u32,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// VPN Gate Server Config
@@ -3481,6 +3772,9 @@ pub struct VgsConfig {
     /// Enable the L2TP VPN function
     #[serde(rename = "EnableL2TP_bool")]
     pub enable_l2tp: bool,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Read a Log file
@@ -3499,6 +3793,9 @@ pub struct ReadLogFile {
     /// Received buffer
     #[serde(rename = "Buffer_bin")]
     pub buffer: Bin,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Rename link
@@ -3514,6 +3811,9 @@ pub struct RenameLink {
     /// The new name of the cascade connection
     #[serde(rename = "NewAccountName_utf")]
     pub new_account_name: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Online or offline the HUB
@@ -3526,6 +3826,9 @@ pub struct SetHubOnline {
     /// Online / offline flag
     #[serde(rename = "Online_bool")]
     pub online: bool,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Set Password
@@ -3535,4 +3838,7 @@ pub struct SetPassword {
     /// The plaintext password
     #[serde(rename = "PlainTextPassword_str")]
     pub plain_text_password: String,
+    /// Fields this version does not know about, sent back unchanged.
+    #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }

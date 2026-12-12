@@ -1,0 +1,23 @@
+name: Live server tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  live:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: ./scripts/linux-deps.sh
+      - name: Build and start upstream SoftEther VPN Server
+        run: ./scripts/live-server.sh "$RUNNER_TEMP/softether" livepw 5555
+      - name: Live API tests
+        env:
+          VPNSMGR_LIVE_PASSWORD: livepw
+        run: cargo test -p softether-api --test live -- --ignored --nocapture

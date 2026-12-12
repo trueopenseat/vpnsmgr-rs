@@ -1,0 +1,233 @@
+use serde_json::json;
+use softether_api::test_util::{MockResponse, mock_server, rpc_err, rpc_ok};
+use softether_api::types::Test;
+use softether_api::{ApiError, Client, ClientConfig, fingerprint};
+use std::time::Duration;
+
+fn cfg(port: u16, pinned: Option<String>) -> ClientConfig {
+    ClientConfig {
+        password: "secret".into(),
+        pinned_fingerprint: pinned,
+        ..ClientConfig::new("127.0.0.1", port)
+    }
+}
+
+fn client(c: ClientConfig) -> Client {
+    Client::new(c, tokio::runtime::Handle::current()).unwrap()
+}
+
+async fn ok_server() -> softether_api::test_util::MockServer {
+    mock_server(|_, _| async { rpc_ok(json!({"IntValue_u32": 0, "StrValue_str": "7"})) }).await
+}
+
+#[tokio::test]
+async fn untrusted_cert_reports_fingerprint() {
+    let s = ok_server().await;
+    let err = client(cfg(s.port, None))
+        .test(&Test::default())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err,
+        ApiError::UntrustedCertificate {
+            fingerprint: s.fingerprint
+        }
+    );
+}
+
+#[tokio::test]
+async fn pinned_cert_succeeds_and_sends_headers() {
+    let s = mock_server(|h, req| async move {
+        // Real servers drop the connection on an empty hub header: omit it.
+        assert!(h.get("x-vpnadmin-hubname").is_none());
+        assert_eq!(h["x-vpnadmin-password"], "secret");
+        assert_eq!(req["jsonrpc"], "2.0");
+        assert_eq!(req["method"], "Test");
+        assert_eq!(req["params"]["IntValue_u32"], 7);
+        rpc_ok(json!({"IntValue_u32": 0, "StrValue_str": "7"}))
+    })
+    .await;
+    let r = client(cfg(s.port, Some(s.fingerprint)))
+        .test(&Test {
+            int_value: 7,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(r.str_value, "7");
+}
+
+#[tokio::test]
+async fn hub_admin_header() {
+    let s = mock_server(|h, _| async move {
+        assert_eq!(h["x-vpnadmin-hubname"], "HUB1");
+        rpc_ok(json!({}))
+    })
+    .await;
+    let c = ClientConfig {
+        hub: Some("HUB1".into()),
+        ..cfg(s.port, Some(s.fingerprint))
+    };
+    client(c).test(&Test::default()).await.unwrap();
+}
+
+#[tokio::test]
+async fn changed_cert_blocks() {
+    let s = ok_server().await;
+    let err = client(cfg(s.port, Some("AA:BB".into())))
+        .test(&Test::default())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err,
+        ApiError::CertificateChanged {
+            pinned: "AA:BB".into(),
+            presented: s.fingerprint
+        }
+    );
+}
+
+#[tokio::test]
+async fn http_401_html_is_auth_failed() {
+    let s =
+        mock_server(|_, _| async { MockResponse::new(401, "<html>401 Unauthorized</html>") }).await;
+    let err = client(cfg(s.port, Some(s.fingerprint)))
+        .test(&Test::default())
+        .await
+        .unwrap_err();
+    assert_eq!(err, ApiError::AuthFailed);
+}
+
+#[tokio::test]
+async fn html_200_is_api_unavailable() {
+    let s = mock_server(|_, _| async { MockResponse::new(200, "<html>hello</html>") }).await;
+    let err = client(cfg(s.port, Some(s.fingerprint)))
+        .test(&Test::default())
+        .await
+        .unwrap_err();
+    assert_eq!(err, ApiError::ApiUnavailable { status: 200 });
+}
+
+#[tokio::test]
+async fn http_403_html_is_api_unavailable() {
+    let s = mock_server(|_, _| async { MockResponse::new(403, "<html>Forbidden</html>") }).await;
+    let err = client(cfg(s.port, Some(s.fingerprint)))
+        .test(&Test::default())
+        .await
+        .unwrap_err();
+    assert_eq!(err, ApiError::ApiUnavailable { status: 403 });
+}
+
+#[tokio::test]
+async fn rpc_error_mapped() {
+    let s = mock_server(|_, _| async { rpc_err(12, "Access denied") }).await;
+    let err = client(cfg(s.port, Some(s.fingerprint)))
+        .test(&Test::default())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err,
+        ApiError::Rpc {
+            code: 12,
+            message: "Access denied".into()
+        }
+    );
+}
+
+#[tokio::test]
+async fn timeout_mapped() {
+    let s = mock_server(|_, _| async {
+        MockResponse {
+            delay: Duration::from_secs(2),
+            ..rpc_ok(json!({}))
+        }
+    })
+    .await;
+    let c = ClientConfig {
+        timeout: Duration::from_millis(300),
+        ..cfg(s.port, Some(s.fingerprint))
+    };
+    let err = client(c).test(&Test::default()).await.unwrap_err();
+    assert_eq!(err, ApiError::Timeout);
+}
+
+#[tokio::test]
+async fn connection_refused_mapped() {
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let err = client(cfg(port, None))
+        .test(&Test::default())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ApiError::Connect(_)), "{err:?}");
+}
+
+#[tokio::test]
+async fn plain_tcp_port_is_connect_error() {
+    // Something that is not TLS: accept and send garbage.
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        use tokio::io::AsyncWriteExt;
+        while let Ok((mut s, _)) = l.accept().await {
+            let _ = s.write_all(b"HTTP/1.0 400 Bad Request\r\n\r\n").await;
+        }
+    });
+    let err = client(cfg(port, None))
+        .test(&Test::default())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ApiError::Connect(_)), "{err:?}");
+}
+
+#[tokio::test]
+async fn bad_result_shape_is_protocol_error() {
+    let s = mock_server(|_, _| async { rpc_ok(json!({"IntValue_u32": "not a number"})) }).await;
+    let err = client(cfg(s.port, Some(s.fingerprint)))
+        .test(&Test::default())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ApiError::Protocol(_)), "{err:?}");
+}
+
+#[test]
+fn fingerprint_format() {
+    assert_eq!(
+        fingerprint(b"abc"),
+        "BA:78:16:BF:8F:01:CF:EA:41:41:40:DE:5D:AE:22:23:B0:03:61:A3:96:17:7A:9C:B4:10:FF:61:F2:00:15:AD"
+    );
+}
+
+#[test]
+fn callable_from_a_non_tokio_executor() {
+    // gpui runs its own executor; the client must work from there too.
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let s = rt.block_on(ok_server());
+    let c = Client::new(cfg(s.port, Some(s.fingerprint)), rt.handle().clone()).unwrap();
+    let r = futures_lite_block_on(c.test(&Test::default())).unwrap();
+    assert_eq!(r.str_value, "7");
+}
+
+/// Minimal executor that is not tokio.
+fn futures_lite_block_on<F: std::future::Future>(f: F) -> F::Output {
+    use std::sync::Arc;
+    use std::task::{Context, Poll, Wake, Waker};
+    struct T(std::thread::Thread);
+    impl Wake for T {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let waker = Waker::from(Arc::new(T(std::thread::current())));
+    let mut cx = Context::from_waker(&waker);
+    let mut f = std::pin::pin!(f);
+    loop {
+        if let Poll::Ready(v) = f.as_mut().poll(&mut cx) {
+            return v;
+        }
+        std::thread::park();
+    }
+}

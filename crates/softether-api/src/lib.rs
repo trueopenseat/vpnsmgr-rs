@@ -6,6 +6,9 @@ mod generated;
 mod tls;
 pub mod values;
 
+#[cfg(feature = "test-util")]
+pub mod test_util;
+
 pub use client::{Client, ClientConfig};
 pub use error::ApiError;
 pub use generated::types;

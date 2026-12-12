@@ -141,6 +141,9 @@ fn emits_compilable_shapes() {
     assert!(types.contains("pub const FARM_STATIC: Self = Self(1);"));
     assert!(types.contains("#[serde(rename = \"Recv.BroadcastBytes_u64\")]"));
     assert!(types.contains("pub recv_broadcast_bytes: u64,"));
+    assert!(types.contains(
+        "#[serde(flatten, skip_serializing_if = \"serde_json::Map::is_empty\")]\n    pub extra: serde_json::Map<String, serde_json::Value>,"
+    ));
     assert!(types.contains("#[serde(rename = \"Type_str\")]\n    pub type_: String,"));
     let methods = emit_methods(&parse_methods(METHODS));
     assert!(
