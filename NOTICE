@@ -26,5 +26,14 @@ other changes:
 The app shows them only when "Show icons and pictures like the official
 manager" is on.
 
+The JSON-RPC request and reply definitions in
+crates/softether-api/src/generated are produced by tools/codegen from the
+SoftEther VPN source (github.com/SoftEtherVPN/SoftEtherVPN, the commit named
+at the top of each file), Copyright (c) SoftEther VPN Project at University of
+Tsukuba, Japan, under the Apache License, Version 2.0.
+
+The program reads WinPcap's installer from a hamcore.se2 file of a SoftEther
+installation already on the computer; it does not include it.
+
 Third-party Rust crates used by the program are under their own licenses, as
 listed in Cargo.lock and each crate's metadata.
