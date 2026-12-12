@@ -56,6 +56,45 @@ pub struct Field {
     /// Shown and sent only if the server's object has the key (fields that
     /// some server versions no longer have).
     pub optional: bool,
+    /// Lists to pick the value from, e.g. the hub's users.
+    pub lookup: &'static [Lookup],
+}
+
+/// A list the server can enumerate, offered next to a text field.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lookup {
+    pub method: &'static str,
+    pub rows: &'static str,
+    pub name: &'static str,
+    /// Shown after each name in the list, e.g. " (group)".
+    pub suffix: &'static str,
+}
+
+pub const USERS: Lookup = Lookup {
+    method: "EnumUser",
+    rows: "UserList",
+    name: "Name_str",
+    suffix: "",
+};
+pub const GROUPS: Lookup = Lookup {
+    method: "EnumGroup",
+    rows: "GroupList",
+    name: "Name_str",
+    suffix: " (group)",
+};
+
+/// (label, value) pairs from `result`, sorted by name.
+pub fn lookup_items(l: &Lookup, result: &Value) -> Vec<(String, String)> {
+    let mut names: Vec<String> = crate::ops::rows(result, l.rows)
+        .iter()
+        .map(|r| get_str(r, l.name))
+        .filter(|n| !n.is_empty())
+        .collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    names
+        .into_iter()
+        .map(|n| (format!("{n}{}", l.suffix), n))
+        .collect()
 }
 
 impl Field {
@@ -72,6 +111,7 @@ impl Field {
             create_only: false,
             help: None,
             optional: false,
+            lookup: &[],
         }
     }
     pub fn text(key: &'static str, label: &'static str) -> Self {
@@ -134,6 +174,10 @@ impl Field {
     }
     pub fn required(mut self) -> Self {
         self.required = true;
+        self
+    }
+    pub fn lookup(mut self, lists: &'static [Lookup]) -> Self {
+        self.lookup = lists;
         self
     }
     pub fn optional(mut self) -> Self {
@@ -882,6 +926,24 @@ pub fn hub_only() -> ParamsFn {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pick_lists_name_users_and_groups() {
+        let users = json!({"UserList": [{"Name_str": "bob"}, {"Name_str": "alice"}]});
+        let groups = json!({"GroupList": [{"Name_str": "staff"}]});
+        assert_eq!(
+            lookup_items(&USERS, &users),
+            vec![
+                ("alice".to_string(), "alice".to_string()),
+                ("bob".to_string(), "bob".to_string())
+            ]
+        );
+        assert_eq!(
+            lookup_items(&GROUPS, &groups),
+            vec![("staff (group)".to_string(), "staff".to_string())]
+        );
+        assert!(lookup_items(&USERS, &json!({})).is_empty());
+    }
+
     use super::*;
 
     #[test]

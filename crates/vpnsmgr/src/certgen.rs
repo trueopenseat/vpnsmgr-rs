@@ -8,11 +8,13 @@ use rcgen::{
 };
 use rsa::pkcs1::DecodeRsaPrivateKey;
 use rsa::pkcs8::{DecodePrivateKey, EncodePrivateKey};
-use rustls_pki_types::{CertificateDer, PrivatePkcs8KeyDer};
+use rustls_pki_types::CertificateDer;
 
-/// RSA key sizes offered. 1024 and 1536 bits are no longer accepted by the
-/// signing library, and no longer safe.
+/// RSA key sizes offered, as in the official tool. 1024 and 1536 bits are
+/// kept for compatibility with old devices; they are no longer safe.
 pub const KEY_BITS: &[(u32, &str)] = &[
+    (1024, "1024 bits"),
+    (1536, "1536 bits"),
     (2048, "2048 bits"),
     (3072, "3072 bits"),
     (4096, "4096 bits"),
@@ -92,28 +94,89 @@ fn der_of(bytes: &[u8], tags: &[&str]) -> Option<Vec<u8>> {
 }
 
 /// A signing key from PKCS#8 or PKCS#1 RSA (as SoftEther saves keys), PEM or DER.
-fn signing_key(bytes: &[u8]) -> Result<KeyPair, String> {
+/// An RSA key that signs with SHA-256, of any size. ring, behind rcgen's own
+/// key pairs, refuses keys under 2048 bits, which the official tool makes.
+struct RsaSigner {
+    key: rsa::RsaPrivateKey,
+    public_der: Vec<u8>,
+}
+
+impl RsaSigner {
+    fn new(key: rsa::RsaPrivateKey) -> Result<Self, String> {
+        use rsa::pkcs1::EncodeRsaPublicKey;
+        let public_der = key
+            .to_public_key()
+            .to_pkcs1_der()
+            .map_err(|e| e.to_string())?
+            .as_bytes()
+            .to_vec();
+        Ok(Self { key, public_der })
+    }
+}
+
+impl rcgen::PublicKeyData for RsaSigner {
+    fn der_bytes(&self) -> &[u8] {
+        &self.public_der
+    }
+    fn algorithm(&self) -> &'static rcgen::SignatureAlgorithm {
+        &PKCS_RSA_SHA256
+    }
+}
+
+impl rcgen::SigningKey for RsaSigner {
+    fn sign(&self, msg: &[u8]) -> Result<Vec<u8>, rcgen::Error> {
+        use rsa::signature::{SignatureEncoding, Signer};
+        let signer = rsa::pkcs1v15::SigningKey::<sha2::Sha256>::new(self.key.clone());
+        let sig = signer
+            .try_sign(msg)
+            .map_err(|_| rcgen::Error::RemoteKeyError)?;
+        Ok(sig.to_vec())
+    }
+}
+
+/// A CA's key: RSA keys of any size, or another kind rcgen signs itself.
+enum CaKey {
+    Rsa(RsaSigner),
+    Other(KeyPair),
+}
+
+impl rcgen::PublicKeyData for CaKey {
+    fn der_bytes(&self) -> &[u8] {
+        match self {
+            CaKey::Rsa(k) => k.der_bytes(),
+            CaKey::Other(k) => k.der_bytes(),
+        }
+    }
+    fn algorithm(&self) -> &'static rcgen::SignatureAlgorithm {
+        match self {
+            CaKey::Rsa(k) => k.algorithm(),
+            CaKey::Other(k) => k.algorithm(),
+        }
+    }
+}
+
+impl rcgen::SigningKey for CaKey {
+    fn sign(&self, msg: &[u8]) -> Result<Vec<u8>, rcgen::Error> {
+        match self {
+            CaKey::Rsa(k) => k.sign(msg),
+            CaKey::Other(k) => k.sign(msg),
+        }
+    }
+}
+
+fn signing_key(bytes: &[u8]) -> Result<CaKey, String> {
     let bad = || "The CA key is not a PEM or DER private key.".to_string();
     if let Some(der) = der_of(bytes, &["PRIVATE KEY"]) {
-        if rsa::RsaPrivateKey::from_pkcs8_der(&der).is_ok() {
-            return KeyPair::from_pkcs8_der_and_sign_algo(
-                &PrivatePkcs8KeyDer::from(der),
-                &PKCS_RSA_SHA256,
-            )
-            .map_err(|e| e.to_string());
+        if let Ok(k) = rsa::RsaPrivateKey::from_pkcs8_der(&der) {
+            return Ok(CaKey::Rsa(RsaSigner::new(k)?));
         }
         if let Ok(k) = KeyPair::try_from(der.as_slice()) {
-            return Ok(k);
+            return Ok(CaKey::Other(k));
         }
     }
     let der = der_of(bytes, &["RSA PRIVATE KEY"]).ok_or_else(bad)?;
     let key = rsa::RsaPrivateKey::from_pkcs1_der(&der).map_err(|_| bad())?;
-    let pkcs8 = key.to_pkcs8_der().map_err(|e| e.to_string())?;
-    KeyPair::from_pkcs8_der_and_sign_algo(
-        &PrivatePkcs8KeyDer::from(pkcs8.as_bytes().to_vec()),
-        &PKCS_RSA_SHA256,
-    )
-    .map_err(|e| e.to_string())
+    Ok(CaKey::Rsa(RsaSigner::new(key)?))
 }
 
 pub fn generate(req: &Request) -> Result<Generated, String> {
@@ -126,11 +189,7 @@ pub fn generate(req: &Request) -> Result<Generated, String> {
     let rsa_key = rsa::RsaPrivateKey::new(&mut rand::rngs::OsRng, req.bits)
         .map_err(|e| format!("Could not create the key: {e}"))?;
     let key_der = rsa_key.to_pkcs8_der().map_err(|e| e.to_string())?;
-    let key = KeyPair::from_pkcs8_der_and_sign_algo(
-        &PrivatePkcs8KeyDer::from(key_der.as_bytes().to_vec()),
-        &PKCS_RSA_SHA256,
-    )
-    .map_err(|e| e.to_string())?;
+    let key = RsaSigner::new(rsa_key)?;
 
     let mut params = CertificateParams::default();
     let mut dn = DistinguishedName::new();
@@ -387,7 +446,7 @@ pub fn request(v: &serde_json::Value) -> Result<Request, String> {
         serial: get_bin(v, "serial"),
         days: get_u64(v, "days") as u32,
         bits: match get_u64(v, "bits") {
-            b @ (3072 | 4096) => b as usize,
+            b @ (1024 | 1536 | 3072 | 4096) => b as usize,
             _ => 2048,
         },
         issuer,
@@ -533,6 +592,36 @@ mod tests {
 
         assert!(load_key_pair(leaf.cert_pem().as_bytes(), &[], "").is_err());
         assert!(load_key_pair(b"junk", &[], "").is_err());
+    }
+
+    #[test]
+    fn every_official_key_length_works() {
+        let sizes: Vec<u32> = KEY_BITS.iter().map(|k| k.0).collect();
+        assert_eq!(sizes, [1024, 1536, 2048, 3072, 4096]);
+        let mut r = req("small");
+        r.bits = 1024;
+        let ca = generate(&r).unwrap();
+        let (_, c) = parse_x509_certificate(&ca.cert_der).unwrap();
+        assert_eq!(c.public_key().parsed().unwrap().key_size(), 1024);
+        // ring, behind x509-parser's check, refuses small keys: check with rsa.
+        let verify = |cert: &x509_parser::certificate::X509Certificate, by: &[u8]| {
+            use rsa::pkcs1::DecodeRsaPublicKey;
+            use rsa::signature::Verifier;
+            let k = rsa::RsaPublicKey::from_pkcs1_der(by).unwrap();
+            let v = rsa::pkcs1v15::VerifyingKey::<sha2::Sha256>::new(k);
+            let sig =
+                rsa::pkcs1v15::Signature::try_from(cert.signature_value.data.as_ref()).unwrap();
+            v.verify(cert.tbs_certificate.as_ref(), &sig).unwrap();
+        };
+        verify(&c, &c.public_key().subject_public_key.data);
+        // A 1024-bit CA can sign a 1536-bit certificate.
+        let mut r = req("leaf");
+        r.bits = 1536;
+        r.issuer = Some((ca.cert_der.clone(), ca.key_pkcs8_der.clone()));
+        let leaf = generate(&r).unwrap();
+        let (_, l) = parse_x509_certificate(&leaf.cert_der).unwrap();
+        verify(&l, &c.public_key().subject_public_key.data);
+        assert_eq!(l.public_key().parsed().unwrap().key_size(), 1536);
     }
 
     #[test]

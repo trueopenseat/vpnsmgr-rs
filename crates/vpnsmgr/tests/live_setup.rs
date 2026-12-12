@@ -225,3 +225,55 @@ async fn server_certificate_import_and_export() {
     assert!(same, "server certificate is not the imported one");
     r2.unwrap();
 }
+
+#[tokio::test]
+#[ignore]
+async fn cascade_client_certificate_from_pkcs12() {
+    use base64::Engine;
+    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+    let c = connect().await;
+    let hub = "LIVEP12";
+    let _ = call(&c, "DeleteHub", &json!({"HubName_str": hub})).await;
+    call(
+        &c,
+        "CreateHub",
+        &json!({"HubName_str": hub, "Online_bool": true}),
+    )
+    .await
+    .unwrap();
+
+    let g = vpnsmgr::certgen::generate(&vpnsmgr::certgen::Request {
+        common_name: "cascade-client".into(),
+        days: 30,
+        bits: 2048,
+        ..Default::default()
+    })
+    .unwrap();
+    let p12 = g.pkcs12("pw", "cascade-client").unwrap();
+    let page = vpnsmgr::pages::cascades();
+    let Some(vpnsmgr::spec::Action::Form { form, method, .. }) =
+        page.actions.iter().find(|a| a.label() == "New")
+    else {
+        panic!("no New action")
+    };
+    let v = json!({
+        "HubName_Ex_str": hub, "AccountName_utf": "p12", "Hostname_str": "127.0.0.1",
+        "Port_u32": 443, "HubName_str": "DEFAULT", "AuthType_u32": 3,
+        "Username_str": "client", "MaxConnection_u32": 1,
+        "ClientP12": b64(&p12), "ClientP12Password": "pw"
+    });
+    let req = (form.prepare.unwrap())(&v).unwrap();
+    call(&c, method, &req).await.unwrap();
+    let got = call(
+        &c,
+        "GetLink",
+        &json!({"HubName_Ex_str": hub, "AccountName_utf": "p12"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(got["ClientX_bin"], json!(b64(&g.cert_der)));
+    assert!(!got["ClientK_bin"].as_str().unwrap_or_default().is_empty());
+    call(&c, "DeleteHub", &json!({"HubName_str": hub}))
+        .await
+        .unwrap();
+}

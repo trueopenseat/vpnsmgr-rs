@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ServerProfile {
     pub id: Uuid,
     pub name: String,
@@ -28,6 +28,9 @@ pub struct ServerProfile {
     /// Empty for no proxy authentication. The password lives in the keychain.
     #[serde(default)]
     pub proxy_user: String,
+    /// Settings from a newer version, kept so a save doesn't drop them.
+    #[serde(flatten, default)]
+    pub extra: toml::Table,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +69,7 @@ impl ServerProfile {
             proxy_host: String::new(),
             proxy_port: default_proxy_port(),
             proxy_user: String::new(),
+            extra: toml::Table::new(),
         }
     }
 
@@ -93,10 +97,13 @@ impl ServerProfile {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Profiles {
     #[serde(default)]
     pub servers: Vec<ServerProfile>,
+    /// Settings from a newer version, kept so a save doesn't drop them.
+    #[serde(flatten, default)]
+    pub extra: toml::Table,
 }
 
 impl Profiles {
@@ -234,6 +241,22 @@ mod tests {
         // A good file loads without a warning.
         Profiles::default().save(&path).unwrap();
         assert!(Profiles::load_or_set_aside(&path).1.is_none());
+    }
+
+    #[test]
+    fn fields_from_a_newer_version_survive_a_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("servers.toml");
+        std::fs::write(
+            &path,
+            "future_global = 1\n[[servers]]\nid = \"6f9619ff-8b86-d011-b42d-00c04fc964ff\"\nname = \"a\"\nhost = \"a\"\nfuture_option = \"x\"\n",
+        )
+        .unwrap();
+        let p = Profiles::load(&path).unwrap();
+        p.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("future_option = \"x\""), "{text}");
+        assert!(text.contains("future_global = 1"), "{text}");
     }
 
     #[test]

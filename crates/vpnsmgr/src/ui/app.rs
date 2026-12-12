@@ -256,9 +256,12 @@ impl AppView {
             true,
             Rc::new(move |_, cx| {
                 let _ = weak.update(cx, |app, cx| {
+                    if let Some(p) = app.profiles.get(id).cloned() {
+                        connect_flow::forget_secrets(&p, app.store.as_ref());
+                    }
                     app.profiles.remove(id);
                     app.servers.remove(&id);
-                    let _ = app.store.delete(id);
+                    app.proxy_passwords.remove(&id);
                     app.selected = app.profiles.servers.first().map(|p| p.id);
                     app.save_profiles(cx);
                     cx.notify();
@@ -350,6 +353,10 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.profiles.get(id).is_none() {
+            // Deleted while connecting: drop the result.
+            return;
+        }
         match outcome {
             Outcome::Connected(s) => {
                 if let Some(w) =

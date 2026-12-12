@@ -48,7 +48,7 @@ where it lives in this app. Two tests keep this honest:
 | Log files list and download | **Log files** (any size, read in blocks) |
 | Configuration file view, save, load and edit | **Configuration file** (save to and load from a file) |
 | Server capabilities | **Capabilities** |
-| Create new certificate tool | Sidebar → **Create certificate…** (self-signed or CA-signed; PEM pair or PKCS#12) |
+| Create new certificate tool | Sidebar → **Create certificate…** (self-signed or CA-signed; RSA 1024–4096 bits; PEM pair or PKCS#12) |
 
 ## Virtual hub
 
@@ -56,13 +56,13 @@ where it lives in this app. Two tests keep this honest:
 |---|---|
 | Hub status | **Status** |
 | Hub properties (online, password, max sessions, no-enum, type) | **Properties** |
-| Users: create, edit, delete, info; password, certificate, signed certificate, RADIUS and NT authentication; expiry; policies | **Users** |
+| Users: create, edit, delete, info; password, certificate, signed certificate, RADIUS and NT authentication; expiry; policies; pick a group | **Users** (group from a pick list) |
 | Groups: create, edit, delete, policies, member list | **Groups** (**Members** shows the group's users) |
-| Access list: add, edit, delete, clone, priority, IPv4/IPv6, delay/jitter/loss, redirect | **Access list** (Duplicate, Move up/down, Save; Add now / Delete now apply at once) |
+| Access list: add, edit, delete, clone, priority, IPv4/IPv6, delay/jitter/loss, redirect, pick users/groups | **Access list** (user or group from a pick list; Duplicate, Move up/down, Save; Add now / Delete now apply at once) |
 | Sessions: list, status, MAC/IP tables of a session, disconnect | **Sessions** (**MAC addresses**, **IP addresses**) |
 | MAC and IP address tables | **MAC table**, **IP table** |
 | SecureNAT: enable, disable, configuration, status, NAT table, DHCP leases | **SecureNAT**, **NAT table**, **DHCP leases** |
-| Cascade connections: create, edit, delete, rename, online/offline, status | **Cascades** |
+| Cascade connections: create, edit, delete, rename, online/offline, status; client certificate from files or PKCS#12 | **Cascades** |
 | Log settings | **Log settings** |
 | Hub log files | **Log files** (also for hub administrators) |
 | RADIUS server | **RADIUS** |
@@ -77,9 +77,3 @@ where it lives in this app. Two tests keep this honest:
 - **Windows-only parts.** Out: Windows service control, starting `vpncmd`,
   the local VPN client, smart cards (PKCS#11), the UI language switch, the
   update check, the VLAN and VM bridge helpers.
-- **Smaller conveniences.** Picking users or groups from a list inside the
-  access-rule and user forms is not offered; you type the names and the
-  server checks them. A cascade's client certificate is loaded as a
-  certificate file plus a key file, not from PKCS#12.
-- **Weak keys.** The certificate tool offers RSA 2048, 3072 and 4096 bits.
-  The official tool also offers 1024 and 1536.

@@ -92,6 +92,16 @@ pub const PASS_DISCARD: &[(u32, &str)] = &[(0, "Pass"), (1, "Discard")];
 
 // ----- helpers -------------------------------------------------------------
 
+/// Puts `field` in place of the form's field with the same key.
+fn replace_field(form: &mut Form, field: Field) {
+    let slot = form
+        .fields
+        .iter_mut()
+        .find(|f| f.key == field.key)
+        .unwrap_or_else(|| panic!("no field {}", field.key));
+    *slot = field;
+}
+
 fn form(title: &'static str, fields: Vec<Field>) -> Form {
     Form {
         title,
@@ -1368,7 +1378,9 @@ fn user_form(title: &'static str) -> Form {
             .create_only(),
         Field::text("Realname_utf", "Full name"),
         Field::text("Note_utf", "Note"),
-        Field::text("GroupName_str", "Group name").help("Empty for no group."),
+        Field::text("GroupName_str", "Group name")
+            .lookup(&[crate::spec::GROUPS])
+            .help("Empty for no group."),
         Field::date("ExpireTime_dt", "Expires (UTC)"),
         Field::section("Authentication"),
         Field::choice("AuthType_u32", "Authentication type", USER_AUTH),
@@ -1433,8 +1445,10 @@ pub fn users() -> ListPage {
             method: "CreateUser",
             form: {
                 let mut f = user_form("Create user");
-                f.fields[7] =
-                    Field::password("Auth_Password_str", "Password (password authentication)");
+                replace_field(
+                    &mut f,
+                    Field::password("Auth_Password_str", "Password (password authentication)"),
+                );
                 f
             },
             base: params(|ctx, _| {
@@ -1729,7 +1743,8 @@ fn access_form(title: &'static str) -> Form {
             Field::ipv6_bin("SrcSubnetMask6_bin", "IPv6 subnet mask"),
             Field::int("SrcPortStart_u32", "Port from (0 = any)", 0, 65535),
             Field::int("SrcPortEnd_u32", "Port to", 0, 65535),
-            Field::text("SrcUsername_str", "User name"),
+            Field::text("SrcUsername_str", "User or group name")
+                .lookup(&[crate::spec::USERS, crate::spec::GROUPS]),
             Field::bool("CheckSrcMac_bool", "Match MAC address"),
             Field::mac("SrcMacAddress_bin", "MAC address"),
             Field::mac("SrcMacMask_bin", "MAC mask"),
@@ -1740,7 +1755,8 @@ fn access_form(title: &'static str) -> Form {
             Field::ipv6_bin("DestSubnetMask6_bin", "IPv6 subnet mask"),
             Field::int("DestPortStart_u32", "Port from (0 = any)", 0, 65535),
             Field::int("DestPortEnd_u32", "Port to", 0, 65535),
-            Field::text("DestUsername_str", "User name"),
+            Field::text("DestUsername_str", "User or group name")
+                .lookup(&[crate::spec::USERS, crate::spec::GROUPS]),
             Field::bool("CheckDstMac_bool", "Match MAC address"),
             Field::mac("DstMacAddress_bin", "MAC address"),
             Field::mac("DstMacMask_bin", "MAC mask"),
@@ -2007,6 +2023,9 @@ fn link_form(title: &'static str) -> Form {
             "ClientK_bin",
             "Client private key (certificate authentication)",
         ),
+        Field::file("ClientP12", "…or both from a PKCS#12 file")
+            .help("A .p12 or .pfx file; replaces the certificate and key above."),
+        Field::password("ClientP12Password", "PKCS#12 password"),
         Field::section("Server certificate"),
         Field::bool("CheckServerCert_bool", "Verify the server certificate"),
         Field::file("ServerCert_bin", "Trusted server certificate"),
@@ -2034,7 +2053,33 @@ fn link_form(title: &'static str) -> Form {
         Field::bool("NoUdpAcceleration_bool", "Do not use UDP acceleration"),
     ];
     f.extend(cascade_policy_fields());
-    form(title, f)
+    let mut f = form(title, f);
+    f.prepare = Some(prepare_link_cert);
+    f
+}
+
+fn cascade_new_form() -> Form {
+    let mut f = link_form("New cascade connection");
+    replace_field(&mut f, Field::password("PlainPassword_str", "Password"));
+    f
+}
+
+/// Splits a cascade's PKCS#12 file, if one was chosen, into its client
+/// certificate and key.
+fn prepare_link_cert(v: &Value) -> Result<Value, String> {
+    let mut out = v.clone();
+    let p12 = get_bin(v, "ClientP12");
+    let password = get_str(v, "ClientP12Password");
+    if let Some(m) = out.as_object_mut() {
+        m.remove("ClientP12");
+        m.remove("ClientP12Password");
+    }
+    if !p12.is_empty() {
+        let k = crate::certgen::load_key_pair(&p12, &[], &password)?;
+        out["ClientX_bin"] = json!(b64_of(&k.cert));
+        out["ClientK_bin"] = json!(b64_of(&k.key));
+    }
+    Ok(out)
 }
 
 pub fn cascades() -> ListPage {
@@ -2072,11 +2117,7 @@ pub fn cascades() -> ListPage {
         Action::Form {
             label: "New",
             method: "CreateLink",
-            form: {
-                let mut f = link_form("New cascade connection");
-                f.fields[7] = Field::password("PlainPassword_str", "Password");
-                f
-            },
+            form: cascade_new_form(),
             base: params(|ctx, _| {
                 json!({
                     "HubName_Ex_str": ctx.hub(), "Port_u32": 443, "AuthType_u32": 2,
@@ -2700,6 +2741,23 @@ mod tests {
             .unwrap_or_default()
     }
 
+    /// The form's API keys. A form with `prepare` may also have its own
+    /// keys, without a type suffix, which `prepare` turns into API keys.
+    fn api_keys(form: &Form) -> Vec<String> {
+        form.fields
+            .iter()
+            .map(|f| f.key.to_string())
+            .filter(|k| {
+                form.prepare.is_none()
+                    || [
+                        "_u32", "_u64", "_str", "_utf", "_bool", "_ip", "_dt", "_bin",
+                    ]
+                    .iter()
+                    .any(|s| k.ends_with(s))
+            })
+            .collect()
+    }
+
     fn check_action(page: &str, a: &Action, row: &Value, used: &mut BTreeSet<&'static str>) {
         used.extend(a.methods());
         let what = format!("{page} / {}", a.label());
@@ -2710,12 +2768,8 @@ mod tests {
                 base,
                 ..
             } => {
+                check_keys(&what, param_type(m), api_keys(form));
                 if form.prepare.is_none() {
-                    check_keys(
-                        &what,
-                        param_type(m),
-                        form.fields.iter().map(|f| f.key.to_string()),
-                    );
                     check_keys(&what, param_type(m), keys_of(&base(&ctx(), row)));
                 }
             }
@@ -2732,11 +2786,7 @@ mod tests {
                 ..
             } => {
                 check_keys(&what, param_type(get), keys_of(&key(&ctx(), row)));
-                check_keys(
-                    &what,
-                    type_of(method(get).result),
-                    form.fields.iter().map(|f| f.key.to_string()),
-                );
+                check_keys(&what, type_of(method(get).result), api_keys(form));
                 assert_eq!(
                     method(get).result,
                     param_type(set).name,
@@ -2897,6 +2947,69 @@ mod tests {
     /// Full parity: every RPC the server offers is reachable from some screen,
     /// except the two debug calls. `GetServerInfo`, `GetServerStatus` and
     /// `GetAdminMsg` are shown on the dashboard.
+    #[test]
+    fn cascade_certificate_from_pkcs12() {
+        let g = crate::certgen::generate(&crate::certgen::Request {
+            common_name: "client".into(),
+            days: 30,
+            bits: 2048,
+            ..Default::default()
+        })
+        .unwrap();
+        let p12 = g.pkcs12("pw", "client").unwrap();
+        for f in [&link_form("x"), &cascade_new_form()] {
+            let prepare = f.prepare.expect("cascade forms read PKCS#12");
+            let v = json!({"AccountName_utf": "c", "ClientP12": b64_of(&p12), "ClientP12Password": "pw"});
+            let out = prepare(&v).unwrap();
+            assert_eq!(out["ClientX_bin"], json!(b64_of(&g.cert_der)));
+            assert!(!get_bin(&out, "ClientK_bin").is_empty());
+            assert!(out.get("ClientP12").is_none() && out.get("ClientP12Password").is_none());
+            assert_eq!(out["AccountName_utf"], json!("c"));
+            // No file: the request goes as it is, without the extra keys.
+            let plain = json!({"AccountName_utf": "c", "ClientX_bin": "AAAA", "ClientP12": ""});
+            assert_eq!(
+                prepare(&plain).unwrap(),
+                json!({"AccountName_utf": "c", "ClientX_bin": "AAAA"})
+            );
+            let wrong = json!({"ClientP12": b64_of(&p12), "ClientP12Password": "no"});
+            assert!(prepare(&wrong).is_err());
+        }
+    }
+
+    #[test]
+    fn name_fields_offer_a_pick_list() {
+        let user = user_form("x");
+        let g = user
+            .fields
+            .iter()
+            .find(|f| f.key == "GroupName_str")
+            .unwrap();
+        assert_eq!(g.lookup, &[crate::spec::GROUPS][..]);
+        let rule = access_form("x");
+        for key in ["SrcUsername_str", "DestUsername_str"] {
+            let f = rule.fields.iter().find(|f| f.key == key).unwrap();
+            assert_eq!(
+                f.lookup,
+                &[crate::spec::USERS, crate::spec::GROUPS][..],
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn create_forms_ask_for_a_password() {
+        for (a, key) in [
+            (&users().actions[0], "Auth_Password_str"),
+            (&cascades().actions[0], "PlainPassword_str"),
+        ] {
+            let Action::Form { form: f, .. } = a else {
+                panic!()
+            };
+            let field = f.fields.iter().find(|x| x.key == key).expect(key);
+            assert_eq!(field.kind, FieldKind::Password, "{key}");
+        }
+    }
+
     #[test]
     fn destructive_saves_ask_first() {
         let reboot = server_commands()

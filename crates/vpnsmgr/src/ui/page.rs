@@ -27,6 +27,8 @@ pub struct PageView {
     /// Array pages: the items being edited and whether they differ from the server.
     items: Vec<Value>,
     dirty: bool,
+    /// The next load replaces local edits (after Save or an explicit discard).
+    discard_edits: bool,
     last_load: Option<Instant>,
     policy: RefreshPolicy,
     window: AnyWindowHandle,
@@ -64,6 +66,7 @@ impl PageView {
             form: None,
             items: vec![],
             dirty: false,
+            discard_edits: false,
             last_load: None,
             policy: RefreshPolicy::default(),
             window: window.window_handle(),
@@ -144,10 +147,14 @@ impl PageView {
                     self.set_rows(rows, cx);
                 }
                 Page::Array(p) => {
-                    self.items = ops::rows(v, p.array);
-                    self.dirty = false;
-                    let rows = self.items.clone();
-                    self.set_rows(rows, cx);
+                    // Edits not yet saved survive a reload, unless discarded.
+                    if reload_replaces(self.dirty, self.discard_edits) {
+                        self.items = ops::rows(v, p.array);
+                        self.dirty = false;
+                        let rows = self.items.clone();
+                        self.set_rows(rows, cx);
+                    }
+                    self.discard_edits = false;
                 }
                 Page::Settings(p) => {
                     let fields = p.fields.clone();
@@ -308,7 +315,12 @@ impl PageView {
         };
         let fields = p.item_form.fields.clone();
         let title = p.item_form.title;
-        let form = cx.new(|cx| FormView::new(fields, base, ix.is_some(), window, cx));
+        let (client, ctx) = (self.env.client.clone(), self.env.ctx.clone());
+        let form = cx.new(|cx| {
+            let mut f = FormView::new(fields, base, ix.is_some(), window, cx);
+            f.load_lookups(&client, &ctx, window, cx);
+            f
+        });
         let host = self.env.host.clone();
         let (h1, h2, f2) = (host.clone(), host.clone(), form.clone());
         let weak = cx.weak_entity();
@@ -402,12 +414,34 @@ impl PageView {
         }
         let value = ops::with_array(&base, p.array, &self.items);
         let set = p.set;
-        let mut env = self.env.clone();
-        let weak = cx.weak_entity();
-        env.refresh = Rc::new(move |cx| {
-            let _ = weak.update(cx, |p, cx| p.reload(cx));
-        });
-        actions::call_then_refresh(&env, set, value, "Saved", cx);
+        let client = self.env.client.clone();
+        let host = self.env.host.clone();
+        cx.spawn(async move |this, cx| {
+            let r = ops::call(&client, set, &value).await;
+            let _ = this.update(cx, |p, cx| match r {
+                Ok(_) => {
+                    toast(&host, "Saved", ToastKind::Info, cx);
+                    p.discard_edits = true;
+                    p.reload(cx);
+                }
+                // Keep the edits so they can be fixed and saved again.
+                Err(e) => toast(&host, e, ToastKind::Error, cx),
+            });
+        })
+        .detach();
+    }
+
+    /// Changes applied on the server at once need the page saved first.
+    fn refuse_if_dirty(&self, cx: &mut Context<Self>) -> bool {
+        if self.dirty {
+            toast(
+                &self.env.host,
+                "Save or discard your changes on this page first.",
+                ToastKind::Error,
+                cx,
+            );
+        }
+        self.dirty
     }
 
     fn add_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -415,6 +449,9 @@ impl PageView {
         let Some((method, arr)) = p.add_now else {
             return;
         };
+        if self.refuse_if_dirty(cx) {
+            return;
+        }
         let fields = p.item_form.fields.clone();
         let base = p.new_item.clone();
         let env = self.env.clone();
@@ -460,6 +497,9 @@ impl PageView {
         let Some((method, id)) = p.delete_now else {
             return;
         };
+        if self.refuse_if_dirty(cx) {
+            return;
+        }
         let Some(ix) = self.table.read(cx).selected_row() else {
             return;
         };
@@ -471,7 +511,7 @@ impl PageView {
         super::confirm(
             &self.env.host,
             "Delete rule now",
-            "Delete this rule on the server immediately? Unsaved changes on this page will be lost.",
+            "Delete this rule on the server immediately?",
             "Delete",
             true,
             Rc::new(move |_, cx| {
@@ -480,6 +520,11 @@ impl PageView {
             cx,
         );
     }
+}
+
+/// Whether a reload replaces the page's items with the server's.
+fn reload_replaces(dirty: bool, discard: bool) -> bool {
+    !dirty || discard
 }
 
 impl Render for PageView {
@@ -511,14 +556,27 @@ impl Render for PageView {
                     .child("Loading…")
             }))
             .child(
-                tool_button("refresh", "Refresh", !self.data.is_loading()).on_click(cx.listener(
-                    |p, _, _, cx| {
-                        if let Page::Array(_) = p.page {
-                            p.dirty = false;
-                        }
-                        p.reload(cx)
-                    },
-                )),
+                tool_button("refresh", "Refresh", !self.data.is_loading())
+                    .on_click(cx.listener(|p, _, _, cx| {
+                    if !p.dirty {
+                        return p.reload(cx);
+                    }
+                    let weak = cx.weak_entity();
+                    super::confirm(
+                        &p.env.host,
+                        "Discard changes",
+                        "Discard your unsaved changes on this page and reload it from the server?",
+                        "Discard",
+                        true,
+                        Rc::new(move |_, cx| {
+                            let _ = weak.update(cx, |p, cx| {
+                                p.discard_edits = true;
+                                p.reload(cx)
+                            });
+                        }),
+                        cx,
+                    );
+                })),
             );
 
         let mut col = v_flex().size_full().gap_3().p_4().child(header);
@@ -668,5 +726,17 @@ impl Render for PageView {
             }
         }
         col
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[std::prelude::v1::test]
+    fn reloads_keep_unsaved_edits() {
+        assert!(reload_replaces(false, false));
+        assert!(!reload_replaces(true, false));
+        assert!(reload_replaces(true, true));
     }
 }

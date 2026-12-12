@@ -65,7 +65,19 @@ pub fn run(action: &Action, row: &Value, env: &Env, window: &mut Window, cx: &mu
                 let _ = cx.update_window(window_handle, |_, window, cx| match r {
                     Ok(obj) => {
                         let obj = crate::spec::merge(form.with_defaults(obj), &params);
-                        open_form(&env, title, fields, obj, true, set, "Saved", window, cx)
+                        open_form_with(
+                            &env,
+                            title,
+                            fields,
+                            obj,
+                            true,
+                            set,
+                            "Saved",
+                            form.prepare,
+                            form.confirm,
+                            window,
+                            cx,
+                        )
                     }
                     Err(e) => toast(&env.host, e, ToastKind::Error, cx),
                 });
@@ -469,7 +481,11 @@ pub fn open_form_with(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let form = cx.new(|cx| FormView::new(fields, base, editing, window, cx));
+    let form = cx.new(|cx| {
+        let mut f = FormView::new(fields, base, editing, window, cx);
+        f.load_lookups(&env.client, &env.ctx, window, cx);
+        f
+    });
     let host = env.host.clone();
     let (h_cancel, env_ok, form_ok) = (host.clone(), env.clone(), form.clone());
     let done = done.to_string();

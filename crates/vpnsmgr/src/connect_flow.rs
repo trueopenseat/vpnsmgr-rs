@@ -67,6 +67,12 @@ pub fn remember_password(
 }
 
 /// Pins `fingerprint` on the profile with `id` (the user chose to trust it).
+/// Removes a server's saved password and proxy password.
+pub fn forget_secrets(profile: &ServerProfile, store: &dyn SecretStore) {
+    let _ = store.delete(profile.id);
+    let _ = store.delete(profile.proxy_secret_id());
+}
+
 pub fn pin(profiles: &mut Profiles, id: uuid::Uuid, fingerprint: &str) -> Option<ServerProfile> {
     let mut p = profiles.get(id)?.clone();
     p.pinned_fingerprint = Some(fingerprint.to_string());
@@ -190,5 +196,16 @@ mod tests {
         let keys: Vec<_> = e.iter().map(|x| x.0).collect();
         assert_eq!(keys, ["name", "host", "port", "hub"]);
         assert_eq!(validate("a", "h", "70000", false, "")[0].0, "port");
+    }
+
+    #[test]
+    fn forgetting_a_server_removes_both_secrets() {
+        let store = MemoryStore::default();
+        let p = ServerProfile::new("a");
+        store.set(p.id, "pw").unwrap();
+        store.set(p.proxy_secret_id(), "proxy").unwrap();
+        forget_secrets(&p, &store);
+        assert_eq!(store.get(p.id).unwrap(), None);
+        assert_eq!(store.get(p.proxy_secret_id()).unwrap(), None);
     }
 }
