@@ -1,0 +1,9 @@
+[package]
+name = "vpnsmgr"
+description = "SoftEther VPN Server Manager"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui-kit = "0.13"
