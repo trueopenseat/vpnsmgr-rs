@@ -36,4 +36,7 @@ The program reads WinPcap's installer from a hamcore.se2 file of a SoftEther
 installation already on the computer; it does not include it.
 
 Third-party Rust crates used by the program are under their own licenses, as
-listed in Cargo.lock and each crate's metadata.
+listed in Cargo.lock and each crate's metadata. The Android app also includes
+UniFFI's generated Kotlin code and runtime (MPL-2.0), JNA (Apache-2.0), and
+AndroidX, Jetpack Compose and Kotlin libraries (Apache-2.0), as listed in
+android/app/build.gradle.kts.

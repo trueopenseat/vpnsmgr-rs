@@ -1,7 +1,8 @@
 # vpnsmgr-rs
 
-A cross-platform **SoftEther VPN Server Manager** for Windows, Linux and macOS,
-written in Rust with [gpui](https://gpui-kit.com). It manages `vpnserver` and
+A cross-platform **SoftEther VPN Server Manager** for Windows, Linux, macOS
+and Android, written in Rust with [gpui](https://gpui-kit.com) (Jetpack
+Compose on Android). It manages `vpnserver` and
 `vpnbridge` through the server's built-in JSON-RPC API and covers everything
 the official Windows manager does: every server and virtual hub setting, Easy
 setup, the certificate tool, the smart card manager and the update check.
@@ -35,6 +36,7 @@ Builds for each release are on the
 | Linux ARM64 | `vpnsmgr-<version>-aarch64-unknown-linux-gnu.tar.gz` |
 | macOS Intel | `vpnsmgr-<version>-x86_64-apple-darwin.tar.gz` |
 | macOS Apple Silicon | `vpnsmgr-<version>-aarch64-apple-darwin.tar.gz` |
+| Android 8.0 or newer | `vpnsmgr-<version>-android.apk` |
 
 - **Windows:** unzip and run `vpnsmgr.exe`.
 - **Linux:** unpack and run `vpnsmgr`. To get a menu entry, copy
@@ -43,6 +45,9 @@ Builds for each release are on the
 - **macOS:** unpack and move *VPN Server Manager.app* to Applications. The
   app is not notarized, so the first time, right-click it and choose
   **Open**.
+- **Android:** open the `.apk` on the phone and allow installing apps
+  from that source. To reach a server on your LAN, the phone must be on
+  that network (or on a VPN to it).
 
 ## Requirements
 
@@ -125,6 +130,8 @@ vpnsmgr-cli -s home call GetServerInfo
 | `crates/vpnsmgr-core` | Everything but drawing: every screen as data (the page catalog), saving logic, Easy setup, certificates, smart cards, saved servers. No GUI dependency, usable as a library |
 | `crates/vpnsmgr` | The desktop app: views and artwork on top of `vpnsmgr-core` |
 | `crates/vpnsmgr-cli` | The command-line tool on top of `vpnsmgr-core` |
+| `crates/vpnsmgr-mobile` | The desktop app's screens as plain data (forms, tables, dialogs), exported to Kotlin with [UniFFI](https://mozilla.github.io/uniffi-rs/) |
+| `android/` | The Android app: Jetpack Compose screens that draw what `vpnsmgr-mobile` returns |
 
 ## Building from source
 
@@ -136,6 +143,25 @@ cargo build --release -p vpnsmgr -p vpnsmgr-cli
 The toolchain version is pinned in `rust-toolchain.toml`.
 `scripts/package.sh <target> <version>` builds the release archive for a
 target.
+
+### Android
+
+Needs the Android SDK (platform 35, NDK 27 or newer), JDK 17 and
+[cargo-ndk](https://github.com/bbqsrc/cargo-ndk):
+
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+cargo install cargo-ndk
+cd android
+ANDROID_HOME=~/Android/Sdk ANDROID_NDK_HOME=~/Android/Sdk/ndk/<version> ./gradlew assembleRelease
+```
+
+Gradle builds the Rust library for each ABI and generates the Kotlin
+bindings. `-PrustTargets=arm64-v8a` builds one ABI only. The release APK is
+signed with the key named by `VPNSMGR_KEYSTORE`, `VPNSMGR_KEYSTORE_PASSWORD`
+and `VPNSMGR_KEY_ALIAS` (the key's password is the store's), else with the
+debug key. The release workflow does the same from the repository secrets
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS`.
 
 ### Tests
 
@@ -151,6 +177,16 @@ VPNSMGR_LIVE_PASSWORD=livepw cargo test -p softether-api --test live -- --ignore
 VPNSMGR_LIVE_PASSWORD=livepw cargo test -p vpnsmgr-core --test live_pages -- --ignored
 VPNSMGR_LIVE_PASSWORD=livepw cargo test -p vpnsmgr-core --test live_setup -- --ignored --test-threads=1
 VPNSMGR_LIVE_PASSWORD=livepw cargo test -p vpnsmgr-cli --test live_cli -- --ignored
+VPNSMGR_LIVE_PASSWORD=livepw cargo test -p vpnsmgr-mobile --test live_mobile -- --ignored
+```
+
+The Android UI test runs the app on an emulator against the server on the
+host (`10.0.2.2`):
+
+```sh
+cd android
+./gradlew connectedDebugAndroidTest -PrustTargets=x86_64 \
+  -Pandroid.testInstrumentationRunnerArguments.password=livepw
 ```
 
 ### Regenerating the API code

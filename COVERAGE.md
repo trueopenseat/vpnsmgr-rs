@@ -98,8 +98,27 @@ the smart card manager and the stand-alone certificate tool; the page
 actions that create, import or export certificates do work. The live tests
 run the CLI against both CI servers.
 
+## Android
+
+The Android app shows the same pages, fields, buttons and dialogs as the
+desktop app: the screen model in `crates/vpnsmgr-mobile` drives the same page
+catalog and texts, and the Compose screens only draw it. Connecting (saved
+servers, passwords, proxies, certificate trust, the IPsec question), the
+dashboard and its commands, every server, virtual hub and layer 3 switch page,
+Easy setup, the certificate tool (PEM and PKCS#12 files) and the update check
+are all there. Saved passwords are kept encrypted with an Android Keystore key.
+
+Left out on Android: the smart card manager and the certificate tool's
+smart card output (phones have no PKCS#11 module for card readers), and the
+WinPcap installer offer for Windows 7 or older servers (it only applies to a
+manager on the same Windows computer).
+
 ## Tested how
 
+- Android: unit tests of the screen model; a live test that drives it
+  against the upstream server; and a Compose UI test that runs the app on an
+  emulator in CI (`.github/workflows/android.yml`), connects to that server,
+  creates a virtual hub and deletes it again.
 - Smart cards: against SoftHSM 2 (a software PKCS#11 token) on Linux, in unit
   tests and in the app; results checked with OpenSC's `pkcs11-tool`. Physical
   cards use the same PKCS#11 calls through their vendor's module, but none was
