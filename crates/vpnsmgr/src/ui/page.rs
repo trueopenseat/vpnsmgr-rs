@@ -31,7 +31,9 @@ pub struct PageView {
     discard_edits: bool,
     last_load: Option<Instant>,
     /// List pages: the warning from `ListPage::notice`, once loaded.
-    notice: Option<String>,
+    notice: Option<crate::spec::NoticeView>,
+    /// Waiting for the restarted server to answer again.
+    restarting: bool,
     policy: RefreshPolicy,
     window: AnyWindowHandle,
     _subs: Vec<Subscription>,
@@ -71,6 +73,7 @@ impl PageView {
             discard_edits: false,
             last_load: None,
             notice: None,
+            restarting: false,
             policy: RefreshPolicy::default(),
             window: window.window_handle(),
             _subs: vec![sub],
@@ -131,6 +134,7 @@ impl PageView {
         cx.notify();
         let (method, params) = self.get_call();
         let client = self.env.client.clone();
+        let ctx = self.env.ctx.clone();
         let notice = match &self.page {
             Page::List(p) => p.notice,
             _ => None,
@@ -142,7 +146,7 @@ impl PageView {
                 let text = ops::call(&client, n.method, &serde_json::json!({}))
                     .await
                     .ok()
-                    .and_then(|v| (n.text)(&v));
+                    .and_then(|v| (n.text)(&ctx, &v));
                 let _ = this.update(cx, |p, cx| {
                     p.notice = text;
                     cx.notify();
@@ -539,6 +543,50 @@ impl PageView {
     }
 }
 
+impl PageView {
+    /// As the official manager after installing WinPcap: restart the VPN
+    /// Server service, then wait until it answers `Test` again.
+    fn restart_server(&mut self, cx: &mut Context<Self>) {
+        let weak = cx.weak_entity();
+        super::confirm(
+            &self.env.host,
+            "Restart the VPN Server service",
+            "After installing WinPcap, the VPN Server service must restart before local bridges \
+             work. It takes a short time, but every VPN session is disconnected, and so is this \
+             management session until the server is back.\n\nRestart the service now?",
+            "Restart",
+            true,
+            Rc::new(move |_, cx| {
+                let _ = weak.update(cx, |p, cx| p.restart_and_wait(cx));
+            }),
+            cx,
+        );
+    }
+
+    fn restart_and_wait(&mut self, cx: &mut Context<Self>) {
+        self.restarting = true;
+        cx.notify();
+        let client = self.env.client.clone();
+        let host = self.env.host.clone();
+        cx.spawn(async move |this, cx| {
+            let executor = cx.background_executor().clone();
+            let pause = || executor.timer(Duration::from_secs(1));
+            let msg = crate::checks::restart_and_wait(&client, pause, 90)
+                .await
+                .map(|()| "The VPN Server service restarted.".to_string());
+            let _ = this.update(cx, |p, cx| {
+                p.restarting = false;
+                match msg {
+                    Ok(m) => toast(&host, m, ToastKind::Info, cx),
+                    Err(e) => toast(&host, e, ToastKind::Error, cx),
+                }
+                p.reload(cx);
+            });
+        })
+        .detach();
+    }
+}
+
 /// Whether a reload replaces the page's items with the server's.
 fn reload_replaces(dirty: bool, discard: bool) -> bool {
     !dirty || discard
@@ -600,17 +648,38 @@ impl Render for PageView {
         if let Some(d) = description {
             col = col.child(div().text_sm().text_color(theme.muted_foreground).child(d));
         }
-        if let Some(n) = &self.notice {
-            col = col.child(
-                div()
-                    .p_3()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(theme.warning)
-                    .text_sm()
-                    .text_color(theme.foreground)
-                    .child(n.clone()),
-            );
+        if let Some(n) = self.notice.clone() {
+            let mut buttons = h_flex().gap_2();
+            if let Some((label, url)) = n.link {
+                buttons = buttons.child(
+                    tool_button("notice-link", label, true)
+                        .on_click(move |_, _, cx| cx.open_url(url)),
+                );
+            }
+            if n.restart {
+                let label = if self.restarting {
+                    "Waiting for the server…"
+                } else {
+                    "Restart the VPN Server service…"
+                };
+                buttons = buttons.child(
+                    tool_button("notice-restart", label, !self.restarting)
+                        .on_click(cx.listener(|p, _, _, cx| p.restart_server(cx))),
+                );
+            }
+            let mut boxed = v_flex()
+                .gap_2()
+                .p_3()
+                .rounded_md()
+                .border_1()
+                .border_color(theme.warning)
+                .text_sm()
+                .text_color(theme.foreground)
+                .child(n.text);
+            if n.link.is_some() || n.restart {
+                boxed = boxed.child(buttons);
+            }
+            col = col.child(boxed);
         }
         if let Some(e) = self.data.error() {
             col = col.child(

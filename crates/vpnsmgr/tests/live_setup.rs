@@ -277,3 +277,16 @@ async fn cascade_client_certificate_from_pkcs12() {
         .await
         .unwrap();
 }
+
+/// The WinPcap flow's "restart the service": the restarted server is seen.
+#[tokio::test]
+#[ignore]
+async fn restart_waits_for_the_restarted_server() {
+    let c = connect().await;
+    let pause = || tokio::time::sleep(std::time::Duration::from_secs(1));
+    vpnsmgr::checks::restart_and_wait(&c, pause, 60)
+        .await
+        .expect("server back");
+    // The server answers normal calls again.
+    call(&c, "GetServerInfo", &json!({})).await.unwrap();
+}

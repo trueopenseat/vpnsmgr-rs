@@ -103,6 +103,14 @@ pub static METHODS: &[MethodSchema] = &[
         param: Some("Test"),
         result: "Test",
     },
+    // Undocumented server-administrator call the official manager uses for
+    // per-server flags: IntValue_u32 = 8 reads and 9 sets (StrValue_str "1")
+    // "the IPsec question was shown".
+    MethodSchema {
+        name: "Debug",
+        param: Some("Test"),
+        result: "Test",
+    },
 ];
 
 /// Every known RPC method: the generated ones, then these.

@@ -123,6 +123,7 @@ impl ServerView {
         };
         let ctx = Ctx {
             in_vm: self.session.caps.has("b_is_in_vm"),
+            local: crate::checks::is_local(&self.session.profile.host),
             ..ctx
         };
         let weak = cx.weak_entity();
@@ -139,6 +140,17 @@ impl ServerView {
             host: self.host.clone(),
             on_open,
             refresh: Rc::new(|_| {}),
+        }
+    }
+
+    /// Opens the page titled `title` in the current scope, if there is one.
+    pub fn show(&mut self, title: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match self.nav.iter().position(|n| n.0 == title) {
+            Some(ix) => {
+                self.select(ix, window, cx);
+                true
+            }
+            None => false,
         }
     }
 

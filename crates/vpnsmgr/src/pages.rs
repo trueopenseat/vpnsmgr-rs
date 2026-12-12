@@ -607,21 +607,33 @@ pub fn local_bridges() -> ListPage {
 }
 
 /// Why local bridges cannot work on this server, if they cannot.
-fn bridge_support_notice(r: &Value) -> Option<String> {
+fn bridge_support_notice(ctx: &Ctx, r: &Value) -> Option<crate::spec::NoticeView> {
+    use crate::spec::NoticeView;
     if !get_bool(r, "IsBridgeSupportedOs_bool") {
-        Some(
+        Some(NoticeView::text(
             "Local bridges are not supported on the operating system this server runs on. \
-             See the VPN Server documentation for the systems that support them."
-                .into(),
-        )
-    } else if get_bool(r, "IsWinPcapNeeded_bool") {
-        Some(
-            "Local bridges on this server need WinPcap, which is not installed on the server \
-             computer. Install it there, then come back to this page."
-                .into(),
-        )
-    } else {
+             See the VPN Server documentation for the systems that support them.",
+        ))
+    } else if !get_bool(r, "IsWinPcapNeeded_bool") {
         None
+    } else if !ctx.local {
+        // As the official manager: WinPcap goes on the server computer, by a
+        // manager running there.
+        Some(NoticeView::text(
+            "Local bridges on this server need WinPcap, which is not installed on the server \
+             computer. It can only be installed there: run this manager on the server \
+             computer, connect to localhost, and open this page again.",
+        ))
+    } else {
+        Some(NoticeView {
+            text: "Local bridges on this server need WinPcap, which is not installed on this \
+                   computer. Install it (Npcap in \"WinPcap API-compatible mode\" works on current \
+                   Windows; this needs administrator rights), then restart the VPN Server service. \
+                   Restarting disconnects every VPN session and this management session."
+                .into(),
+            link: Some(("Download Npcap…", "https://npcap.com/#download")),
+            restart: true,
+        })
     }
 }
 
@@ -3250,12 +3262,26 @@ mod tests {
     fn bridge_page_says_when_bridging_cannot_work() {
         let n = local_bridges().notice.expect("bridge page checks support");
         assert_eq!(n.method, "GetBridgeSupport");
+        let remote = Ctx::default();
+        let local = Ctx {
+            local: true,
+            ..Default::default()
+        };
         let ok = json!({"IsBridgeSupportedOs_bool": true, "IsWinPcapNeeded_bool": false});
-        assert_eq!((n.text)(&ok), None);
+        assert!((n.text)(&remote, &ok).is_none());
         let unsupported = json!({"IsBridgeSupportedOs_bool": false});
-        assert!((n.text)(&unsupported).unwrap().contains("operating system"));
+        let u = (n.text)(&remote, &unsupported).unwrap();
+        assert!(u.text.contains("operating system"));
+        assert!(u.link.is_none() && !u.restart);
         let pcap = json!({"IsBridgeSupportedOs_bool": true, "IsWinPcapNeeded_bool": true});
-        assert!((n.text)(&pcap).unwrap().contains("WinPcap"));
+        // Remote: as the official manager, it can only be installed on the
+        // server computer itself.
+        let r = (n.text)(&remote, &pcap).unwrap();
+        assert!(r.text.contains("WinPcap") && r.text.contains("server computer"));
+        assert!(r.link.is_none() && !r.restart);
+        // Local: offer the installer and the service restart.
+        let l = (n.text)(&local, &pcap).unwrap();
+        assert!(l.link.is_some() && l.restart);
     }
 
     #[test]
@@ -3386,9 +3412,11 @@ mod tests {
             check_action("server commands", &a, &Value::Null, &mut used);
         }
         used.extend(["GetServerInfo", "GetServerStatus", "GetAdminMsg"]);
+        used.extend(crate::checks::METHODS);
         let missing: Vec<&str> = softether_api::supplement::all_methods()
             .map(|m| m.name)
-            .filter(|m| !used.contains(m) && !["Test", "Crash"].contains(m))
+            // The official manager never calls Crash either.
+            .filter(|m| !used.contains(m) && *m != "Crash")
             .collect();
         assert!(missing.is_empty(), "RPCs without a screen: {missing:?}");
     }

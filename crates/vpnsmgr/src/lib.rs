@@ -1,6 +1,7 @@
 //! SoftEther VPN Server Manager: application logic and views.
 
 pub mod certgen;
+pub mod checks;
 pub mod config;
 pub mod connect_flow;
 pub mod format;

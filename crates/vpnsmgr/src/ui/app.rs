@@ -476,6 +476,80 @@ impl AppView {
         .detach();
     }
 
+    /// As the official manager, once per server (the server keeps the flag):
+    /// offer to set up IPsec after connecting.
+    fn offer_ipsec(
+        &mut self,
+        client: softether_api::Client,
+        view: Entity<ServerView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::checks;
+        let host = self.host.clone();
+        let w = window.window_handle();
+        cx.spawn(async move |_, cx| {
+            let r = crate::ops::call(&client, "Debug", &checks::ipsec_flag_get()).await;
+            if checks::ipsec_already_asked(&r) {
+                return;
+            }
+            let mark = Rc::new(move |cx: &mut App| {
+                let client = client.clone();
+                cx.spawn(async move |_| {
+                    let _ = crate::ops::call(&client, "Debug", &checks::ipsec_flag_set()).await;
+                })
+                .detach();
+            });
+            let _ = w.update(cx, |_, _, cx| {
+                let (h1, h2, m1, m2) = (host.clone(), host.clone(), mark.clone(), mark);
+                let content = cx
+                    .new(|_| {
+                        super::TextBlock(
+                            checks::IPSEC_QUESTION
+                                .split("\n\n")
+                                .map(|p| p.to_string().into())
+                                .collect(),
+                        )
+                    })
+                    .into();
+                host.update(cx, |m, cx| {
+                    m.open(
+                        Modal {
+                            title: "Set up IPsec?".into(),
+                            content,
+                            buttons: vec![
+                                ModalButton {
+                                    label: "Not now".into(),
+                                    kind: ButtonKind::Plain,
+                                    on_click: Rc::new(move |_, cx| {
+                                        h1.update(cx, |m, cx| m.close(cx));
+                                        m1(cx);
+                                    }),
+                                },
+                                ModalButton {
+                                    label: "Set up IPsec".into(),
+                                    kind: ButtonKind::Primary,
+                                    on_click: Rc::new(move |window, cx| {
+                                        h2.update(cx, |m, cx| m.close(cx));
+                                        m2(cx);
+                                        view.update(cx, |v, cx| {
+                                            v.show("IPsec / L2TP", window, cx);
+                                        });
+                                    }),
+                                },
+                            ],
+                            width: px(560.),
+                            error: None,
+                            busy: false,
+                        },
+                        cx,
+                    )
+                });
+            });
+        })
+        .detach();
+    }
+
     fn connected(
         &mut self,
         id: Uuid,
@@ -507,10 +581,16 @@ impl AppView {
                         &s.profile.host,
                     ),
                 };
+                let ask_ipsec =
+                    s.hub_admin().is_none() && crate::checks::ask_ipsec(&|c| s.caps.has(c));
+                let client = s.client.clone();
                 let host = self.host.clone();
                 let view = cx.new(|cx| ServerView::new(*s, host, window, cx));
-                self.servers.insert(id, view);
+                self.servers.insert(id, view.clone());
                 self.selected = Some(id);
+                if ask_ipsec {
+                    self.offer_ipsec(client, view, window, cx);
+                }
                 if let Some(t) = target {
                     self.check_update(id, t, cx);
                 }

@@ -4,8 +4,9 @@ What the official Windows manager (`vpnsmgr.exe`, `src/Cedar/SM.c`) offers, and
 where it lives in this app. Two tests keep this honest:
 
 - `pages::tests::every_rpc_is_covered` fails if any of the server's 133
-  JSON-RPC methods is unreachable from a screen. Only the two debug calls,
-  `Test` and `Crash`, are left out.
+  documented JSON-RPC methods, or the 7 undocumented ones the official manager
+  uses (Tagged VLAN, licenses, `Debug`), is not used by the app. Only `Crash`
+  is left out.
 - `tests/live_pages.rs` runs against a real `vpnserver`. It loads every
   screen, checks that each field and column is in the server's answer, saves
   each settings page and list unchanged, and runs every details, download and
@@ -52,6 +53,8 @@ where it lives in this app. Two tests keep this honest:
 | Server capabilities | **Capabilities** |
 | Create new certificate tool | Sidebar → **Create certificate…** (self-signed or CA-signed; RSA 1024–4096 bits; PEM pair, PKCS#12, or written to a smart card) |
 | Smart Card Manager and smart card selection | Sidebar → **Smart card manager…**: any PKCS#11 module (the official Windows driver list is recognised, plus OpenSC, SoftHSM and others); list, write certificate, write private key, export certificate, delete, change PIN |
+| "Set up IPsec?" question once after connecting (flag kept on the server with the `Debug` call) | Same question, same server-side flag; **Set up IPsec** opens **IPsec / L2TP** |
+| Install WinPcap when bridging needs it: refused when managing a remote server; on the server computer, run the installer, then restart the VPN Server service and check it with `Test` | **Local bridges** notice: remote servers get the official explanation; on localhost, **Download Npcap…** (the maintained WinPcap-compatible driver; the official manager ships the old WinPcap installer inside its own files) and **Restart the VPN Server service…**, which waits until the restarted server answers |
 | About, update check and "don't remind me" | Sidebar → **About…**; the same update service and certificate pins as the official manager; a banner after connecting when the server has a newer build |
 
 ## Virtual hub
@@ -78,13 +81,22 @@ where it lives in this app. Two tests keep this honest:
 
 ## Left out on purpose
 
-- **Installing WinPcap on the local computer.** The official manager offers to
-  install WinPcap when it manages a server on the same Windows machine that
-  needs it for bridging. That installs a third-party driver on the local
-  computer, not through the server, and modern servers no longer need it.
-  The **Local bridges** page says when the server reports that it needs it.
-- **Debug calls.** The server's `Test` and `Crash` methods.
+- **`Crash`.** A debug call that stops the server; the official manager never
+  calls it either.
+- **The bundled WinPcap installer.** The official manager carries WinPcap's
+  installer in its resource archive. This app links to Npcap instead (WinPcap
+  is no longer maintained and does not install on current Windows).
 
 Things that are not in the official manager either: Windows service control,
 starting `vpncmd`, a local VPN client, and a UI language switch (the official
 manager follows the language of the installed build).
+
+## Tested how
+
+- Smart cards: against SoftHSM 2 (a software PKCS#11 token) on Linux, in unit
+  tests and in the app; results checked with OpenSC's `pkcs11-tool`. Physical
+  cards use the same PKCS#11 calls through their vendor's module, but none was
+  available for testing.
+- Tagged VLAN, licenses and the WinPcap notice need a Windows or commercial
+  server; their screens are tested with recorded answers, and on the
+  open-source Linux server the live test checks the "unsupported" answer.

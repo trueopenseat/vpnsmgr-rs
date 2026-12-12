@@ -541,6 +541,8 @@ pub struct Ctx {
     pub hub: Option<String>,
     /// The server says it runs in a virtual machine (`b_is_in_vm`).
     pub in_vm: bool,
+    /// The server is on this computer (connected to localhost).
+    pub local: bool,
 }
 
 impl Ctx {
@@ -844,7 +846,27 @@ pub struct ListPage {
 #[derive(Clone, Copy)]
 pub struct Notice {
     pub method: &'static str,
-    pub text: fn(&Value) -> Option<String>,
+    pub text: fn(&Ctx, &Value) -> Option<NoticeView>,
+}
+
+/// What a list page's notice shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoticeView {
+    pub text: String,
+    /// A button that opens a web page: (label, URL).
+    pub link: Option<(&'static str, &'static str)>,
+    /// A button that restarts the VPN Server service and waits for it.
+    pub restart: bool,
+}
+
+impl NoticeView {
+    pub fn text(text: impl Into<String>) -> Self {
+        NoticeView {
+            text: text.into(),
+            link: None,
+            restart: false,
+        }
+    }
 }
 
 /// A settings screen: one object read with `get` and written with `set`
