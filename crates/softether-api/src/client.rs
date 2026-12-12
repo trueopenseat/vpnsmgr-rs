@@ -21,6 +21,70 @@ pub struct ClientConfig {
     pub pinned_fingerprint: Option<String>,
     /// Per-request timeout (connect + response).
     pub timeout: Duration,
+    /// Reach the server through this proxy. `None` connects directly and
+    /// ignores proxy environment variables, as the official manager does.
+    pub proxy: Option<ProxyConfig>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProxyKind {
+    /// HTTP proxy (CONNECT).
+    Http,
+    /// SOCKS4a; the proxy resolves the server's name. The username is sent as the user ID.
+    Socks4,
+    /// SOCKS5; the proxy resolves the server's name.
+    Socks5,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProxyConfig {
+    pub kind: ProxyKind,
+    pub host: String,
+    pub port: u16,
+    /// Empty for no authentication.
+    pub username: String,
+    pub password: String,
+}
+
+impl ProxyConfig {
+    /// The proxy URL reqwest takes (credentials for SOCKS go in the URL).
+    pub fn url(&self) -> String {
+        let host = if self.host.contains(':') && !self.host.starts_with('[') {
+            format!("[{}]", self.host)
+        } else {
+            self.host.clone()
+        };
+        match self.kind {
+            ProxyKind::Http => format!("http://{host}:{}", self.port),
+            ProxyKind::Socks4 if self.username.is_empty() => {
+                format!("socks4a://{host}:{}", self.port)
+            }
+            ProxyKind::Socks4 => {
+                format!("socks4a://{}@{host}:{}", encode(&self.username), self.port)
+            }
+            ProxyKind::Socks5 if self.username.is_empty() => {
+                format!("socks5h://{host}:{}", self.port)
+            }
+            ProxyKind::Socks5 => format!(
+                "socks5h://{}:{}@{host}:{}",
+                encode(&self.username),
+                encode(&self.password),
+                self.port
+            ),
+        }
+    }
+}
+
+/// Percent-encodes a URL userinfo part.
+fn encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }
 
 impl ClientConfig {
@@ -32,6 +96,7 @@ impl ClientConfig {
             password: String::new(),
             pinned_fingerprint: None,
             timeout: Duration::from_secs(15),
+            proxy: None,
         }
     }
 }
@@ -79,7 +144,19 @@ impl Client {
             .dangerous()
             .with_custom_certificate_verifier(verifier)
             .with_no_client_auth();
-        let http = reqwest::Client::builder()
+        let mut builder = reqwest::Client::builder();
+        builder = match &cfg.proxy {
+            None => builder.no_proxy(),
+            Some(p) => {
+                let mut proxy = reqwest::Proxy::all(p.url())
+                    .map_err(|e| ApiError::Connect(format!("proxy: {e}")))?;
+                if p.kind == ProxyKind::Http && !p.username.is_empty() {
+                    proxy = proxy.basic_auth(&p.username, &p.password);
+                }
+                builder.proxy(proxy)
+            }
+        };
+        let http = builder
             .use_preconfigured_tls(tls)
             .timeout(cfg.timeout)
             .connect_timeout(cfg.timeout)

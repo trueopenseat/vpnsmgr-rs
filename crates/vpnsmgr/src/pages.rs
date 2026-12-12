@@ -744,11 +744,24 @@ pub fn etherip_ids() -> ListPage {
             base: none(),
             needs_row: false,
         },
-        Action::Details {
-            label: "Details",
-            method: "GetEtherIpId",
+        // AddEtherIpId replaces an entry with the same ID, which is how the
+        // official manager edits one.
+        Action::Edit {
+            label: "Edit",
+            get: "GetEtherIpId",
+            set: "AddEtherIpId",
+            form: form(
+                "EtherIP / L2TPv3 client",
+                vec![
+                    Field::text("Id_str", "ISAKMP phase 1 ID")
+                        .required()
+                        .create_only(),
+                    Field::text("HubName_str", "Virtual hub").required(),
+                    Field::text("UserName_str", "User name").required(),
+                    Field::password("Password_str", "Password").required(),
+                ],
+            ),
             key: row_param("Id_str", "Id_str"),
-            needs_row: true,
         },
         Action::Delete {
             label: "Delete",
@@ -1174,7 +1187,8 @@ pub fn server_commands() -> Vec<Action> {
                         (0, "Keep the current configuration"),
                         (1, "Reset to factory defaults"),
                     ],
-                )],
+                )
+                .help("A factory reset deletes every virtual hub, user and setting on this server.")],
             ),
             base: none(),
             needs_row: false,
@@ -1183,6 +1197,20 @@ pub fn server_commands() -> Vec<Action> {
 }
 
 // ----- hub pages -----------------------------------------------------------
+
+/// The hub's own properties, also for hub administrators (who have no hub list).
+pub fn hub_properties() -> SettingsPage {
+    let mut p = settings("Properties", "GetHub", Some("SetHub"), hub_only());
+    p.fields = vec![
+        Field::read_only("HubName_str", "Virtual hub"),
+        Field::password("AdminPasswordPlainText_str", "Hub administrator password")
+            .help("Leave empty to keep the current password."),
+        Field::bool("Online_bool", "Online"),
+        Field::uint("MaxSession_u32", "Maximum sessions (0 = unlimited)"),
+        Field::bool("NoEnum_bool", "Hide this hub from anonymous enumeration"),
+    ];
+    p
+}
 
 pub fn hub_status() -> SettingsPage {
     let mut p = settings("Hub status", "GetHubStatus", None, hub_only());
@@ -1298,6 +1326,12 @@ pub fn users() -> ListPage {
             set: "SetUser",
             form: user_form("User properties"),
             key: key_param("Name_str", "Name_str"),
+        },
+        Action::Details {
+            label: "Info",
+            method: "GetUser",
+            key: key_param("Name_str", "Name_str"),
+            needs_row: true,
         },
         Action::Delete {
             label: "Delete",
@@ -2340,6 +2374,7 @@ pub fn hub_pages(kind: crate::session::ServerKind, has: HasCap) -> Vec<(&'static
         }
     };
     add(true, None, "Status", Page::Settings(hub_status()));
+    add(true, None, "Properties", Page::Settings(hub_properties()));
     add(show(P::Users), None, "Users", Page::List(users()));
     add(show(P::Groups), None, "Groups", Page::List(groups()));
     add(

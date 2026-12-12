@@ -337,6 +337,17 @@ impl PageView {
         });
     }
 
+    fn duplicate_item(&mut self, cx: &mut Context<Self>) {
+        let Some(ix) = self.table.read(cx).selected_row() else {
+            return;
+        };
+        let Some(item) = self.items.get(ix) else {
+            return;
+        };
+        self.items.insert(ix + 1, crate::ops::duplicate(item));
+        self.items_changed(Some(ix + 1), cx);
+    }
+
     fn delete_item(&mut self, cx: &mut Context<Self>) {
         let Some(ix) = self.table.read(cx).selected_row() else {
             return;
@@ -576,6 +587,10 @@ impl Render for PageView {
                         .on_click(cx.listener(|p, _, w, cx| p.edit_item(w, cx))),
                 );
                 if p.can_add_delete {
+                    abar = abar.child(
+                        tool_button("dup", "Duplicate", has_row)
+                            .on_click(cx.listener(|p, _, _, cx| p.duplicate_item(cx))),
+                    );
                     abar = abar.child(
                         tool_button("del", "Delete", has_row)
                             .on_click(cx.listener(|p, _, _, cx| p.delete_item(cx))),

@@ -6,7 +6,7 @@ use super::{
     ButtonKind, Modal, ModalButton, ModalHost, ToastKind, alert, confirm, render_overlay, toast,
     tool_button,
 };
-use crate::config::{Profiles, ServerProfile};
+use crate::config::{Profiles, ProxyType, ServerProfile};
 use crate::connect_flow::{self, Outcome};
 use crate::secrets::SecretStore;
 use crate::session;
@@ -33,6 +33,8 @@ pub struct AppView {
     selected: Option<Uuid>,
     servers: HashMap<Uuid, Entity<ServerView>>,
     connecting: HashSet<Uuid>,
+    /// Proxy passwords the keychain could not keep, for this run only.
+    proxy_passwords: HashMap<Uuid, String>,
     sidebar_open: bool,
     _host_sub: Subscription,
 }
@@ -51,15 +53,41 @@ pub fn server_fields() -> Vec<Field> {
             "save_password",
             "Remember the password in the system keychain",
         ),
+        Field::section("Proxy"),
+        Field::choice("proxy_type", "Connect", PROXY_TYPES),
+        Field::text("proxy_host", "Proxy host name or IP address"),
+        Field::int("proxy_port", "Proxy port", 1, 65535),
+        Field::text("proxy_user", "Proxy user name")
+            .help("Leave empty if the proxy needs no login."),
+        Field::password("proxy_password", "Proxy password").help("Kept in the system keychain."),
     ]
 }
 
-pub fn profile_to_form(p: &ServerProfile) -> Value {
+const PROXY_TYPES: &[(u32, &str)] = &[
+    (0, "Directly"),
+    (1, "Through an HTTP proxy"),
+    (2, "Through a SOCKS4 proxy"),
+    (3, "Through a SOCKS5 proxy"),
+];
+
+fn proxy_type_index(t: ProxyType) -> u32 {
+    match t {
+        ProxyType::Direct => 0,
+        ProxyType::Http => 1,
+        ProxyType::Socks4 => 2,
+        ProxyType::Socks5 => 3,
+    }
+}
+
+pub fn profile_to_form(p: &ServerProfile, proxy_password: &str) -> Value {
     json!({
         "name": p.name, "host": p.host, "port": p.port,
         "hub_admin": p.hub.as_deref().is_some_and(|h| !h.is_empty()),
         "hub": p.hub.clone().unwrap_or_default(),
         "save_password": p.save_password,
+        "proxy_type": proxy_type_index(p.proxy_type),
+        "proxy_host": p.proxy_host, "proxy_port": p.proxy_port,
+        "proxy_user": p.proxy_user, "proxy_password": proxy_password,
     })
 }
 
@@ -77,6 +105,20 @@ pub fn form_to_profile(v: &Value, mut base: ServerProfile) -> Result<ServerProfi
     if !errs.is_empty() {
         return Err(errs.iter().map(|e| e.1).collect::<Vec<_>>().join(" "));
     }
+    let proxy_type = match get_u64(v, "proxy_type") {
+        1 => ProxyType::Http,
+        2 => ProxyType::Socks4,
+        3 => ProxyType::Socks5,
+        _ => ProxyType::Direct,
+    };
+    let proxy_host = get_str(v, "proxy_host").trim().to_string();
+    if proxy_type != ProxyType::Direct && proxy_host.is_empty() {
+        return Err("Enter the proxy host name.".into());
+    }
+    base.proxy_type = proxy_type;
+    base.proxy_host = proxy_host;
+    base.proxy_port = (get_u64(v, "proxy_port") as u16).max(1);
+    base.proxy_user = get_str(v, "proxy_user").trim().to_string();
     let host = get_str(v, "host").trim().to_string();
     if host != base.host || get_u64(v, "port") as u16 != base.port {
         // A different server: its certificate must be confirmed again.
@@ -110,6 +152,7 @@ impl AppView {
             selected,
             servers: HashMap::new(),
             connecting: HashSet::new(),
+            proxy_passwords: HashMap::new(),
             sidebar_open: true,
             _host_sub: sub,
         }
@@ -135,8 +178,14 @@ impl AppView {
                 p
             });
         let editing = id.is_some();
-        let form =
-            cx.new(|cx| FormView::new(server_fields(), profile_to_form(&base), false, window, cx));
+        let proxy_password = self
+            .store
+            .get(base.proxy_secret_id())
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let initial = profile_to_form(&base, &proxy_password);
+        let form = cx.new(|cx| FormView::new(server_fields(), initial, false, window, cx));
         let (h1, f2) = (self.host.clone(), form.clone());
         let weak = cx.weak_entity();
         self.host.update(cx, |m, cx| {
@@ -166,6 +215,11 @@ impl AppView {
                                             if !p.save_password {
                                                 let _ = app.store.delete(p.id);
                                             }
+                                            app.save_proxy_password(
+                                                &p,
+                                                &get_str(&v, "proxy_password"),
+                                                cx,
+                                            );
                                             app.profiles.upsert(p);
                                             app.save_profiles(cx);
                                             cx.notify();
@@ -219,6 +273,35 @@ impl AppView {
         cx.notify();
     }
 
+    /// Keeps the proxy password in the keychain, or removes it when unused.
+    fn save_proxy_password(&mut self, p: &ServerProfile, pw: &str, cx: &mut Context<Self>) {
+        let id = p.proxy_secret_id();
+        let used = p.proxy_type != ProxyType::Direct && !p.proxy_user.is_empty() && !pw.is_empty();
+        if !used {
+            let _ = self.store.delete(id);
+        } else if let Err(e) = self.store.set(id, pw) {
+            self.proxy_passwords.insert(p.id, pw.to_string());
+            toast(
+                &self.host,
+                format!("Could not save the proxy password in the keychain: {e}"),
+                ToastKind::Error,
+                cx,
+            );
+            return;
+        }
+        self.proxy_passwords.remove(&p.id);
+    }
+
+    fn proxy_password(&self, p: &ServerProfile) -> String {
+        self.proxy_passwords.get(&p.id).cloned().unwrap_or_else(|| {
+            self.store
+                .get(p.proxy_secret_id())
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+        })
+    }
+
     /// Connects with `password`, the saved one, or after asking.
     fn connect(
         &mut self,
@@ -236,12 +319,13 @@ impl AppView {
             self.ask_password(id, None, window, cx);
             return;
         };
+        let proxy_password = self.proxy_password(&profile);
         self.connecting.insert(id);
         cx.notify();
         let rt = self.rt.clone();
         let window_handle = window.window_handle();
         cx.spawn(async move |this, cx| {
-            let r = session::connect(&profile, &password, rt).await;
+            let r = session::connect(&profile, &password, &proxy_password, rt).await;
             let _ = cx.update_window(window_handle, |_, window, cx| {
                 let _ = this.update(cx, |app, cx| {
                     app.connecting.remove(&id);
@@ -651,16 +735,36 @@ mod tests {
         p.port = 5555;
         p.hub = Some("HUB".into());
         p.pinned_fingerprint = Some("AA".into());
-        let v = profile_to_form(&p);
+        let v = profile_to_form(&p, "");
         let back = form_to_profile(&v, p.clone()).unwrap();
         assert_eq!(back, p);
+    }
+
+    #[std::prelude::v1::test]
+    fn server_form_round_trips_a_proxy() {
+        let mut p = ServerProfile::new("a");
+        p.proxy_type = ProxyType::Socks4;
+        p.proxy_host = "proxy".into();
+        p.proxy_port = 1080;
+        p.proxy_user = "u".into();
+        let v = profile_to_form(&p, "pw");
+        assert_eq!(v["proxy_password"], "pw");
+        assert_eq!(form_to_profile(&v, p.clone()).unwrap(), p);
+    }
+
+    #[std::prelude::v1::test]
+    fn proxy_needs_a_host() {
+        let p = ServerProfile::new("a");
+        let mut v = profile_to_form(&p, "");
+        v["proxy_type"] = json!(1);
+        assert!(form_to_profile(&v, p).unwrap_err().contains("proxy host"));
     }
 
     #[std::prelude::v1::test]
     fn changing_host_forgets_the_pinned_certificate() {
         let mut p = ServerProfile::new("a");
         p.pinned_fingerprint = Some("AA".into());
-        let mut v = profile_to_form(&p);
+        let mut v = profile_to_form(&p, "");
         v["host"] = json!("b");
         assert_eq!(form_to_profile(&v, p).unwrap().pinned_fingerprint, None);
     }
@@ -668,7 +772,7 @@ mod tests {
     #[std::prelude::v1::test]
     fn hub_admin_needs_a_hub() {
         let p = ServerProfile::new("a");
-        let mut v = profile_to_form(&p);
+        let mut v = profile_to_form(&p, "");
         v["hub_admin"] = json!(true);
         assert!(
             form_to_profile(&v, p.clone())
@@ -682,8 +786,12 @@ mod tests {
 
     #[std::prelude::v1::test]
     fn server_fields_match_form_keys() {
-        let keys: Vec<_> = server_fields().iter().map(|f| f.key).collect();
-        let v = profile_to_form(&ServerProfile::new("a"));
+        let keys: Vec<_> = server_fields()
+            .iter()
+            .map(|f| f.key)
+            .filter(|k| !k.is_empty())
+            .collect();
+        let v = profile_to_form(&ServerProfile::new("a"), "");
         for k in keys {
             assert!(v.get(k).is_some(), "{k}");
         }

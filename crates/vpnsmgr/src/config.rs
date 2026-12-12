@@ -18,6 +18,30 @@ pub struct ServerProfile {
     pub save_password: bool,
     #[serde(default)]
     pub pinned_fingerprint: Option<String>,
+    /// How to reach the server: directly or through a proxy.
+    #[serde(default)]
+    pub proxy_type: ProxyType,
+    #[serde(default)]
+    pub proxy_host: String,
+    #[serde(default = "default_proxy_port")]
+    pub proxy_port: u16,
+    /// Empty for no proxy authentication. The password lives in the keychain.
+    #[serde(default)]
+    pub proxy_user: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProxyType {
+    #[default]
+    Direct,
+    Http,
+    Socks4,
+    Socks5,
+}
+
+fn default_proxy_port() -> u16 {
+    8080
 }
 
 fn default_port() -> u16 {
@@ -38,7 +62,34 @@ impl ServerProfile {
             hub: None,
             save_password: true,
             pinned_fingerprint: None,
+            proxy_type: ProxyType::Direct,
+            proxy_host: String::new(),
+            proxy_port: default_proxy_port(),
+            proxy_user: String::new(),
         }
+    }
+
+    /// The keychain entry holding the proxy password.
+    pub fn proxy_secret_id(&self) -> Uuid {
+        Uuid::from_u128(self.id.as_u128() ^ 0x0070_726f_7879)
+    }
+
+    /// The client proxy settings, or `None` for a direct connection.
+    pub fn proxy(&self, password: &str) -> Option<softether_api::ProxyConfig> {
+        use softether_api::ProxyKind;
+        let kind = match self.proxy_type {
+            ProxyType::Direct => return None,
+            ProxyType::Http => ProxyKind::Http,
+            ProxyType::Socks4 => ProxyKind::Socks4,
+            ProxyType::Socks5 => ProxyKind::Socks5,
+        };
+        Some(softether_api::ProxyConfig {
+            kind,
+            host: self.proxy_host.clone(),
+            port: self.proxy_port,
+            username: self.proxy_user.clone(),
+            password: password.to_string(),
+        })
     }
 }
 
@@ -100,6 +151,9 @@ mod tests {
         let mut s = ServerProfile::new("vpn.example.com");
         s.hub = Some("HUB1".into());
         s.pinned_fingerprint = Some("AA:BB".into());
+        s.proxy_type = ProxyType::Socks5;
+        s.proxy_host = "proxy.lan".into();
+        s.proxy_user = "bob".into();
         p.upsert(s);
         p.save(&path).unwrap();
         assert_eq!(Profiles::load(&path).unwrap(), p);
@@ -107,6 +161,33 @@ mod tests {
         assert!(
             !text.lines().any(|l| l.trim_start().starts_with("password")),
             "{text}"
+        );
+    }
+
+    #[test]
+    fn old_files_load_as_direct() {
+        let p: Profiles = toml::from_str(
+            "[[servers]]\nid = \"6f9619ff-8b86-d011-b42d-00c04fc964ff\"\nname = \"a\"\nhost = \"a\"\n",
+        )
+        .unwrap();
+        let s = &p.servers[0];
+        assert_eq!(s.proxy_type, ProxyType::Direct);
+        assert_eq!(s.proxy_port, 8080);
+        assert!(s.proxy("x").is_none());
+        assert_ne!(s.proxy_secret_id(), s.id);
+    }
+
+    #[test]
+    fn proxy_settings_reach_the_client() {
+        let mut s = ServerProfile::new("a");
+        s.proxy_type = ProxyType::Http;
+        s.proxy_host = "p".into();
+        s.proxy_port = 3128;
+        let p = s.proxy("pw").unwrap();
+        assert_eq!(p.kind, softether_api::ProxyKind::Http);
+        assert_eq!(
+            (p.host.as_str(), p.port, p.password.as_str()),
+            ("p", 3128, "pw")
         );
     }
 

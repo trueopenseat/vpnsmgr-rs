@@ -9,7 +9,7 @@ pub mod values;
 #[cfg(feature = "test-util")]
 pub mod test_util;
 
-pub use client::{Client, ClientConfig};
+pub use client::{Client, ClientConfig, ProxyConfig, ProxyKind};
 pub use error::ApiError;
 pub use generated::{schema, types};
 pub use tls::fingerprint;

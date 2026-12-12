@@ -70,9 +70,11 @@ pub fn detect_kind(info: &ServerInfo, caps: &Capabilities) -> ServerKind {
 pub async fn connect(
     profile: &ServerProfile,
     password: &str,
+    proxy_password: &str,
     rt: tokio::runtime::Handle,
 ) -> Result<Session, ApiError> {
     let cfg = ClientConfig {
+        proxy: profile.proxy(proxy_password),
         hub: profile.hub.clone().filter(|h| !h.is_empty()),
         password: password.to_string(),
         pinned_fingerprint: profile.pinned_fingerprint.clone(),
@@ -164,7 +166,7 @@ mod tests {
         let mut p = ServerProfile::new("127.0.0.1");
         p.port = s.port;
         p.pinned_fingerprint = Some(s.fingerprint);
-        let r = connect(&p, "pw", tokio::runtime::Handle::current()).await;
+        let r = connect(&p, "pw", "", tokio::runtime::Handle::current()).await;
         if r.is_ok() {
             let order: Vec<String> = calls.lock().unwrap().iter().map(|c| c.0.clone()).collect();
             assert_eq!(order, ["GetServerInfo", "GetCaps", "GetVgsConfig"]);
@@ -205,7 +207,7 @@ mod tests {
         let mut p = ServerProfile::new("127.0.0.1");
         p.port = s.port;
         p.pinned_fingerprint = Some(s.fingerprint);
-        let err = connect(&p, "pw", tokio::runtime::Handle::current())
+        let err = connect(&p, "pw", "", tokio::runtime::Handle::current())
             .await
             .unwrap_err();
         assert_eq!(err, ApiError::AuthFailed);

@@ -231,3 +231,88 @@ fn futures_lite_block_on<F: std::future::Future>(f: F) -> F::Output {
         std::thread::park();
     }
 }
+
+/// A minimal HTTP CONNECT proxy: records each request head, then tunnels.
+async fn connect_proxy() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let log = seen.clone();
+    tokio::spawn(async move {
+        while let Ok((mut inbound, _)) = listener.accept().await {
+            let log = log.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    if inbound.read(&mut byte).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    head.push(byte[0]);
+                }
+                let head = String::from_utf8_lossy(&head).to_string();
+                let target = head.split_whitespace().nth(1).unwrap().to_string();
+                log.lock().unwrap().push(head);
+                let mut outbound = tokio::net::TcpStream::connect(target).await.unwrap();
+                inbound
+                    .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                    .await
+                    .unwrap();
+                let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
+            });
+        }
+    });
+    (port, seen)
+}
+
+#[tokio::test]
+async fn calls_go_through_an_http_proxy_with_credentials() {
+    use softether_api::{ProxyConfig, ProxyKind};
+    let s = ok_server().await;
+    let (proxy_port, seen) = connect_proxy().await;
+    let mut c = cfg(s.port, Some(s.fingerprint.clone()));
+    c.proxy = Some(ProxyConfig {
+        kind: ProxyKind::Http,
+        host: "127.0.0.1".into(),
+        port: proxy_port,
+        username: "bob".into(),
+        password: "p@ss".into(),
+    });
+    client(c).test(&Test::default()).await.unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].starts_with(&format!("CONNECT 127.0.0.1:{} ", s.port)));
+    // base64("bob:p@ss")
+    assert!(seen[0].contains("Ym9iOnBAc3M="), "{}", seen[0]);
+}
+
+#[test]
+fn proxy_urls() {
+    use softether_api::{ProxyConfig, ProxyKind};
+    let mut p = ProxyConfig {
+        kind: ProxyKind::Socks5,
+        host: "proxy.lan".into(),
+        port: 1080,
+        username: "a b".into(),
+        password: "x:y@z".into(),
+    };
+    assert_eq!(p.url(), "socks5h://a%20b:x%3Ay%40z@proxy.lan:1080");
+    p.username.clear();
+    assert_eq!(p.url(), "socks5h://proxy.lan:1080");
+    p.kind = ProxyKind::Http;
+    assert_eq!(p.url(), "http://proxy.lan:1080");
+}
+
+#[test]
+fn socks4_url() {
+    use softether_api::{ProxyConfig, ProxyKind};
+    let p = ProxyConfig {
+        kind: ProxyKind::Socks4,
+        host: "10.0.0.1".into(),
+        port: 1080,
+        username: String::new(),
+        password: String::new(),
+    };
+    assert_eq!(p.url(), "socks4a://10.0.0.1:1080");
+}

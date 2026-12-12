@@ -68,6 +68,18 @@ pub fn with_array(base: &Value, array: &str, items: &[Value]) -> Value {
     v
 }
 
+/// A copy of an array item as a new entry: the server assigns ids.
+pub fn duplicate(item: &Value) -> Value {
+    let mut v = item.clone();
+    if let Some(o) = v.as_object_mut() {
+        o.remove("Id_u32");
+        o.remove("UniqueId_u32");
+        o.remove("CreatedTime_dt");
+        o.remove("UpdatedTime_dt");
+    }
+    v
+}
+
 /// Turns a result into label/value pairs for a details view, in the order
 /// the server sent them. Arrays of objects become one line per item.
 pub fn details(result: &Value) -> Vec<(String, String)> {
@@ -92,6 +104,16 @@ fn flatten(key: &str, v: &Value, out: &mut Vec<(String, String)>) {
                     }
                     None => out.push((format!("{} [{}]", label(key), i + 1), value_text(key, it))),
                 }
+            }
+        }
+        Value::String(s) if key.ends_with("_bin") => {
+            match cert_rows(&get_bin(&json!({ "k": s }), "k")) {
+                Some(rows) => {
+                    for (k, v) in rows {
+                        out.push((format!("{} — {k}", label(key)), v));
+                    }
+                }
+                None => out.push((label(key), value_text(key, v))),
             }
         }
         _ => out.push((label(key), value_text(key, v))),
@@ -150,6 +172,38 @@ fn value_text(key: &str, v: &Value) -> String {
         (_, Value::Null) => String::new(),
         (_, other) => other.to_string(),
     }
+}
+
+/// Subject, issuer, serial, validity and fingerprints of a certificate.
+pub fn cert_rows(bytes: &[u8]) -> Option<Vec<(&'static str, String)>> {
+    use sha2::{Digest, Sha256};
+    use x509_parser::prelude::*;
+    let der: Vec<u8> = if bytes.starts_with(b"-----BEGIN") {
+        let (_, pem) = x509_parser::pem::parse_x509_pem(bytes).ok()?;
+        pem.contents
+    } else {
+        bytes.to_vec()
+    };
+    let (_, cert) = X509Certificate::from_der(&der).ok()?;
+    let fp = |d: &[u8]| {
+        d.iter()
+            .map(|b| format!("{b:02X}"))
+            .collect::<Vec<_>>()
+            .join(":")
+    };
+    let when = |t: ASN1Time| {
+        chrono::DateTime::from_timestamp(t.timestamp(), 0)
+            .map(|d| d.format("%Y-%m-%d %H:%M:%S UTC").to_string())
+            .unwrap_or_default()
+    };
+    Some(vec![
+        ("Subject", cert.subject().to_string()),
+        ("Issuer", cert.issuer().to_string()),
+        ("Serial", cert.raw_serial_as_string().to_uppercase()),
+        ("Valid from", when(cert.validity().not_before)),
+        ("Valid until", when(cert.validity().not_after)),
+        ("SHA-256", fp(&Sha256::digest(&der))),
+    ])
 }
 
 /// Safe default file name: the part after the last path separator.
@@ -267,6 +321,28 @@ mod tests {
         assert_eq!(d[3].0, "Recv Unicast Bytes");
         assert_eq!(d[4].0, "List [1] Name");
         assert_eq!(d[4].1, "a");
+    }
+
+    #[test]
+    fn certificates_are_described() {
+        let ck = rcgen::generate_simple_self_signed(vec!["vpn.example.com".into()]).unwrap();
+        let der = ck.cert.der().to_vec();
+        let rows = cert_rows(&der).unwrap();
+        assert!(rows[0].1.contains("rcgen"), "{rows:?}");
+        assert_eq!(rows[5].1.len(), 32 * 3 - 1);
+        let pem = ck.cert.pem();
+        assert_eq!(cert_rows(pem.as_bytes()).unwrap()[5], rows[5]);
+        assert!(cert_rows(b"not a cert").is_none());
+        let d = details(&json!({"Cert_bin": b64(&der), "Key_bin": b64(&[1, 2])}));
+        assert_eq!(d[0].0, "Cert — Subject");
+        assert_eq!(d[5].0, "Cert — SHA-256");
+        assert_eq!(d[6], ("Key".into(), "01 02".into()));
+    }
+
+    #[test]
+    fn duplicate_drops_ids() {
+        let d = duplicate(&json!({"Id_u32": 3, "Note_utf": "a", "Priority_u32": 2}));
+        assert_eq!(d, json!({"Note_utf": "a", "Priority_u32": 2}));
     }
 
     #[test]
