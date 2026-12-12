@@ -29,6 +29,10 @@ jobs:
         env:
           VPNSMGR_LIVE_PASSWORD: livepw
         run: cargo test -p vpnsmgr-core --test live_setup -- --ignored --nocapture --test-threads=1
+      - name: Live command-line tool test
+        env:
+          VPNSMGR_LIVE_PASSWORD: livepw
+        run: cargo test -p vpnsmgr-cli --test live_cli -- --ignored --nocapture
 
   # The official SoftEther VPN Server for Windows: local bridges and Tagged
   # VLAN only answer in full there, and its hamcore.se2 carries the WinPcap
@@ -61,3 +65,7 @@ jobs:
         env:
           VPNSMGR_LIVE_PASSWORD: livepw
         run: cargo test -p vpnsmgr-core --test live_setup -- --ignored --nocapture --test-threads=1
+      - name: Live command-line tool test
+        env:
+          VPNSMGR_LIVE_PASSWORD: livepw
+        run: cargo test -p vpnsmgr-cli --test live_cli -- --ignored --nocapture

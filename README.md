@@ -83,11 +83,54 @@ the connection screen or under **About…**.
 Lists refresh while you look at them. Double-click a row for its main action,
 for example opening a virtual hub.
 
+## Command line
+
+`vpnsmgr-cli` ships in the same archive. Every screen of the app is a
+*page* on the command line, with the same names, fields and buttons, so it
+can do whatever the app can, from scripts or over SSH. It shares the app's
+saved servers and keychain passwords.
+
+```sh
+vpnsmgr-cli servers add home vpn.example.com --port 443 --save-password
+vpnsmgr-cli -s home pages                       # the server's pages
+vpnsmgr-cli -s home show listeners
+vpnsmgr-cli -s home set keep-alive interval=60
+vpnsmgr-cli -s home do hubs create hubname=VPN
+vpnsmgr-cli -s home --hub VPN do users create name=alice password=secret
+vpnsmgr-cli -s home --hub VPN do users edit --row alice note="Laptop"
+vpnsmgr-cli -s home --hub VPN do access-list add note=web protocol=tcp destportstart=80 destportend=80
+vpnsmgr-cli -s home --hub VPN show sessions --json
+vpnsmgr-cli -s home do configuration-file save-to-file --out backup.config
+vpnsmgr-cli -s home setup hub=VPN user=bob password=secret securenat=yes
+vpnsmgr-cli -s home call GetServerInfo
+```
+
+- `fields PAGE [ACTION]` lists what `set` and `do` accept. A field is named
+  by its JSON key, with or without the type suffix (`KeepConnectInterval_u32`,
+  `keepconnectinterval`), one part of the key (`interval`), or its label.
+  `@path` reads a file into a field.
+- `--row` picks a row by its first column, or by `KEY=VALUE`.
+- Deleting, restarting and other actions the app asks about are asked on a
+  terminal. Scripts pass `--yes`, and without a terminal the tool refuses
+  rather than wait. The same goes for trusting a new server certificate.
+- The password comes from `VPNSMGR_PASSWORD`, the keychain, or a prompt.
+  `VPNSMGR_CONFIG` points at another server list.
+- `--host HOST [--port P]` connects without saving a server.
+
+## Project layout
+
+| Crate | What it is |
+|---|---|
+| `crates/softether-api` | Typed async client for the SoftEther JSON-RPC API |
+| `crates/vpnsmgr-core` | Everything but drawing: every screen as data (the page catalog), saving logic, Easy setup, certificates, smart cards, saved servers. No GUI dependency, usable as a library |
+| `crates/vpnsmgr` | The desktop app: views and artwork on top of `vpnsmgr-core` |
+| `crates/vpnsmgr-cli` | The command-line tool on top of `vpnsmgr-core` |
+
 ## Building from source
 
 ```sh
 ./scripts/linux-deps.sh     # Linux only: build dependencies (Debian/Ubuntu)
-cargo build --release -p vpnsmgr
+cargo build --release -p vpnsmgr -p vpnsmgr-cli
 ```
 
 The toolchain version is pinned in `rust-toolchain.toml`.
@@ -107,6 +150,7 @@ scripts/live-server.sh /tmp/se livepw 5555
 VPNSMGR_LIVE_PASSWORD=livepw cargo test -p softether-api --test live -- --ignored
 VPNSMGR_LIVE_PASSWORD=livepw cargo test -p vpnsmgr-core --test live_pages -- --ignored
 VPNSMGR_LIVE_PASSWORD=livepw cargo test -p vpnsmgr-core --test live_setup -- --ignored --test-threads=1
+VPNSMGR_LIVE_PASSWORD=livepw cargo test -p vpnsmgr-cli --test live_cli -- --ignored
 ```
 
 ### Regenerating the API code

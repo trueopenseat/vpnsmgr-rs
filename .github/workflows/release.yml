@@ -47,7 +47,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"; else v="0.0.0-dev.${GITHUB_SHA::7}"; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Build
-        run: cargo build --release --locked -p vpnsmgr --target ${{ matrix.target }}
+        run: cargo build --release --locked -p vpnsmgr -p vpnsmgr-cli --target ${{ matrix.target }}
       - name: Package
         id: pkg
         shell: bash

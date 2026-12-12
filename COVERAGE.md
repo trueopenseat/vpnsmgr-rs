@@ -89,6 +89,15 @@ Things that are not in the official manager either: Windows service control,
 starting `vpncmd`, a local VPN client, and a UI language switch (the official
 manager follows the language of the installed build).
 
+## Command line
+
+`vpnsmgr-cli` is built from the same page catalog as the app's screens, so
+every page, field and button above is also a command (`pages`, `show`,
+`set`, `do`), plus Easy setup (`setup`) and raw calls (`call`). Left out:
+the smart card manager and the stand-alone certificate tool; the page
+actions that create, import or export certificates do work. The live tests
+run the CLI against both CI servers.
+
 ## Tested how
 
 - Smart cards: against SoftHSM 2 (a software PKCS#11 token) on Linux, in unit
