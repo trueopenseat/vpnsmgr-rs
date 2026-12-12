@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds and starts an upstream SoftEther VPN Server for live tests.
 #   scripts/live-server.sh <work dir> <admin password> [port]
-# Prints nothing on success; the server listens on 127.0.0.1:<port> (default 5555).
+# Prints nothing on success; the server listens on 127.0.0.1:<port> (default 5555),
+# and only there.
 # vpncmd uses 5555, a default listener that needs no root, unlike 443.
 set -euo pipefail
 WORK=${1:?work dir}; PW=${2:?password}; PORT=${3:-5555}
@@ -32,3 +33,8 @@ done
 ./vpncmd localhost:5555 /SERVER /CMD ServerPasswordSet "$PW" >/dev/null 2>&1 || \
   ./vpncmd localhost:5555 /SERVER /PASSWORD:"$PW" /CMD About >/dev/null
 ./vpncmd localhost:5555 /SERVER /PASSWORD:"$PW" /CMD ListenerCreate "$PORT" >/dev/null 2>&1 || true
+# On another port, close the default 5555: an Android emulator's adb
+# probes 5555 and would talk to the VPN server instead.
+if [ "$PORT" != 5555 ]; then
+  ./vpncmd localhost:"$PORT" /SERVER /PASSWORD:"$PW" /CMD ListenerDelete 5555 >/dev/null
+fi

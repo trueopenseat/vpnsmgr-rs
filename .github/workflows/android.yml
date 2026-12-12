@@ -38,6 +38,7 @@ jobs:
   # The app on an emulator against a real SoftEther VPN Server on the runner.
   live:
     runs-on: ubuntu-22.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - name: Install Rust (from rust-toolchain.toml) and the emulator's target
@@ -53,7 +54,7 @@ jobs:
       # The runner's newest NDK; a shell variable, not in the env context.
       - run: echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
       - run: ./scripts/linux-deps.sh
-      # Not 5555: the emulator uses 5554 and 5555 for adb.
+      # Not 5555: adb probes 5555 for emulators. The script closes 5555.
       - name: Build and start upstream SoftEther VPN Server
         run: ./scripts/live-server.sh "$RUNNER_TEMP/softether" livepw 5566
       - name: Live screen model test
