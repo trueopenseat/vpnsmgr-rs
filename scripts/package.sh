@@ -15,7 +15,7 @@ mkdir -p "$dist" "$work/$name"
 case "$target" in
   *windows*)
     cp "$bin_dir/vpnsmgr.exe" "$work/$name/"
-    cp "$root/README.md" "$root/LICENSE" "$work/$name/"
+    cp "$root/README.md" "$root/LICENSE" "$root/NOTICE" "$work/$name/"
     (cd "$work" && 7z a -tzip -bso0 "$dist/$name.zip" "$name" || zip -qr "$dist/$name.zip" "$name")
     out="$dist/$name.zip"
     ;;
@@ -23,7 +23,7 @@ case "$target" in
     cp "$bin_dir/vpnsmgr" "$work/$name/"
     cp "$assets/vpnsmgr.desktop" "$work/$name/org.trueopenseat.vpnsmgr.desktop"
     cp "$assets/icon.png" "$work/$name/org.trueopenseat.vpnsmgr.png"
-    cp "$root/README.md" "$root/LICENSE" "$work/$name/"
+    cp "$root/README.md" "$root/LICENSE" "$root/NOTICE" "$work/$name/"
     tar -C "$work" -czf "$dist/$name.tar.gz" "$name"
     out="$dist/$name.tar.gz"
     ;;
@@ -44,7 +44,7 @@ case "$target" in
     iconutil -c icns "$iconset" -o "$app/Contents/Resources/vpnsmgr.icns"
     # Ad-hoc signature so Apple Silicon runs it; users still confirm on first open.
     codesign --force --deep --sign - "$app"
-    cp "$root/README.md" "$root/LICENSE" "$work/$name/"
+    cp "$root/README.md" "$root/LICENSE" "$root/NOTICE" "$work/$name/"
     tar -C "$work" -czf "$dist/$name.tar.gz" "$name"
     out="$dist/$name.tar.gz"
     ;;

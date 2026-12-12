@@ -8,6 +8,13 @@ setup, the certificate tool, the smart card manager and the update check.
 [COVERAGE.md](COVERAGE.md) maps the official
 manager's features to screens here.
 
+> **Independent project.** vpnsmgr-rs is its own implementation of vpnsmgr,
+> written from scratch in Rust. It is not related to, made or endorsed by the
+> University of Tsukuba (Japan) or the SoftEther VPN Project. "SoftEther" names
+> the server it manages; the icons and pictures it can show come from
+> SoftEther VPN under the Apache License 2.0 (see [NOTICE](NOTICE) and
+> [LICENSE](LICENSE)).
+
 ![Dashboard](docs/screenshots/dashboard.png)
 
 | | |
@@ -114,4 +121,7 @@ cargo run -p codegen -- <SoftEtherVPN>/developer_tools/vpnserver-jsonrpc-codegen
 
 ## License
 
-Apache-2.0, like SoftEther VPN.
+Apache-2.0 ([LICENSE](LICENSE)), like SoftEther VPN. An independent
+implementation, not related to the University of Tsukuba (Japan) or the
+SoftEther VPN Project; attribution for the SoftEther artwork is in
+[NOTICE](NOTICE).

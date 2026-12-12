@@ -1,3 +1,13 @@
+vpnsmgr-rs is licensed under the Apache License, Version 2.0, below.
+
+vpnsmgr-rs is an independent project: its own implementation of vpnsmgr,
+written from scratch. It is not related to, made, sponsored or endorsed by the
+University of Tsukuba (Japan) or the SoftEther VPN Project. The SoftEther
+icons and pictures it includes are Copyright (c) SoftEther VPN Project at
+University of Tsukuba, Japan, under the same Apache License 2.0. See NOTICE
+for details.
+
+-------------------------------------------------------------------------------
 
                                  Apache License
                            Version 2.0, January 2004

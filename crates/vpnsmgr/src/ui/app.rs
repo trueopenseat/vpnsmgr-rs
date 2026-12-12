@@ -368,6 +368,7 @@ impl AppView {
             Field::read_only("version", "Version"),
             Field::read_only("about", "What it does"),
             Field::read_only("source", "Counterpart of"),
+            Field::read_only("independent", "Independent project"),
             Field::read_only("artwork", "Icons and pictures"),
             Field::bool("check_updates", "Check connected servers for newer builds"),
             Field::bool(
@@ -378,7 +379,8 @@ impl AppView {
         let base = json!({
             "version": env!("CARGO_PKG_VERSION"),
             "about": "Manages SoftEther VPN Server and VPN Bridge over their JSON-RPC API.",
-            "source": "the official SoftEther VPN Server Manager (vpnsmgr) for Windows; not made by the SoftEther VPN Project",
+            "source": "the official SoftEther VPN Server Manager (vpnsmgr) for Windows",
+            "independent": "Its own implementation of vpnsmgr, written from scratch. Not related to, made or endorsed by the University of Tsukuba (Japan) or the SoftEther VPN Project.",
             "artwork": "from SoftEther VPN, © SoftEther VPN Project at University of Tsukuba, Apache License 2.0",
             "check_updates": self.profiles.check_updates,
             "show_pictures": self.profiles.show_pictures,

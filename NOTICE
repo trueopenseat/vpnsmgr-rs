@@ -1,0 +1,30 @@
+vpnsmgr-rs
+Copyright (c) the vpnsmgr-rs contributors.
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Independent project
+-------------------
+vpnsmgr-rs is its own implementation of a VPN Server Manager (vpnsmgr) for
+SoftEther VPN Server and VPN Bridge, written from scratch in Rust. It talks to
+the server only through the server's public JSON-RPC API.
+
+It is not related to, made, sponsored or endorsed by the University of
+Tsukuba (Japan), the SoftEther VPN Project, SoftEther Corporation or Daiyuu
+Nobori. "SoftEther" and "PacketiX" are used only to name the software this
+program manages; they belong to their respective owners.
+
+Third-party material
+--------------------
+The icons and pictures in crates/vpnsmgr/assets/softether come from the
+SoftEther VPN source (src/PenCore/*.ico and *.bmp), converted to PNG without
+other changes:
+
+    Copyright (c) SoftEther VPN Project at University of Tsukuba, Japan.
+    Licensed under the Apache License, Version 2.0.
+    https://www.apache.org/licenses/LICENSE-2.0
+
+The app shows them only when "Show icons and pictures like the official
+manager" is on.
+
+Third-party Rust crates used by the program are under their own licenses, as
+listed in Cargo.lock and each crate's metadata.

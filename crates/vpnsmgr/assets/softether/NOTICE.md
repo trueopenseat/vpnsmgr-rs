@@ -7,4 +7,6 @@ Copyright (c) SoftEther VPN Project at University of Tsukuba, Japan.
 Licensed under the Apache License, Version 2.0:
 https://www.apache.org/licenses/LICENSE-2.0
 
-This app is not made by the SoftEther VPN Project.
+This app is its own implementation of vpnsmgr and is not related to, made or
+endorsed by the University of Tsukuba (Japan) or the SoftEther VPN Project.
+See NOTICE at the top of the repository.
