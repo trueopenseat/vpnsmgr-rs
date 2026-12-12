@@ -149,7 +149,7 @@ pub struct ScopeView {
 #[derive(uniffi::Enum, Debug, Clone, PartialEq)]
 pub enum Step {
     /// Nothing more to show.
-    Nothing,
+    Idle,
     /// Ask; then call `answer(true)` or `answer(false)`.
     Confirm {
         title: String,

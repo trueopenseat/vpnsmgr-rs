@@ -438,7 +438,7 @@ impl Model {
 
     pub fn delete_server(&mut self, id: &str) -> Step {
         let Some(p) = parse_id(id).and_then(|i| self.profiles.get(i)) else {
-            return Step::Nothing;
+            return Step::Idle;
         };
         let text = format!(
             "Remove \"{}\" from the list? Its saved password is deleted too.",
@@ -567,15 +567,15 @@ impl Model {
     /// offer to set up IPsec after connecting.
     pub async fn after_connect(&mut self, id: &str) -> Step {
         let Some(s) = parse_id(id).and_then(|i| self.sessions.get(&i)) else {
-            return Step::Nothing;
+            return Step::Idle;
         };
         if s.hub_admin().is_some() || !checks::ask_ipsec(&|c| s.caps.has(c)) {
-            return Step::Nothing;
+            return Step::Idle;
         }
         let server = s.profile.id;
         let r = ops::call(&s.client, "Debug", &checks::ipsec_flag_get()).await;
         if checks::ipsec_already_asked(&r) {
-            return Step::Nothing;
+            return Step::Idle;
         }
         self.pending = Some(Pending::Confirm(Then::Ipsec { server }));
         Step::Confirm {
@@ -1220,7 +1220,7 @@ impl Model {
                 }
             }
             // The rest need a form first.
-            _ => Step::Nothing,
+            _ => Step::Idle,
         }
     }
 
@@ -1254,7 +1254,7 @@ impl Model {
             label,
         } = then
         else {
-            return Flow::Next(Step::Nothing);
+            return Flow::Next(Step::Idle);
         };
         let Some(client) = self.client(server) else {
             return Flow::Retry("Not connected.".into());
@@ -1277,7 +1277,7 @@ impl Model {
     /// The answer to the last `Confirm`.
     pub async fn answer(&mut self, yes: bool) -> Step {
         let Some(Pending::Confirm(then)) = self.pending.take() else {
-            return Step::Nothing;
+            return Step::Idle;
         };
         if yes {
             return self.run(then).await;
@@ -1293,7 +1293,7 @@ impl Model {
             }
             _ => {}
         }
-        Step::Nothing
+        Step::Idle
     }
 
     /// Closes the open form.
@@ -1522,10 +1522,10 @@ impl Model {
             return failed("This page is closed.");
         };
         let Some(Page::Settings(p)) = &st.page else {
-            return Step::Nothing;
+            return Step::Idle;
         };
         let Some(set) = p.set else {
-            return Step::Nothing;
+            return Step::Idle;
         };
         match self.send(st.server, set, value, None).await {
             Ok(()) => done("Saved", true),
@@ -1607,7 +1607,7 @@ impl Model {
             }
             ItemOp::AddNow => {
                 let Some((method, key)) = p.add_now else {
-                    return Step::Nothing;
+                    return Step::Idle;
                 };
                 let pf = plain_form(
                     "Add rule now",
@@ -1620,7 +1620,7 @@ impl Model {
             }
             ItemOp::DeleteNow => {
                 let Some((method, id)) = p.delete_now else {
-                    return Step::Nothing;
+                    return Step::Idle;
                 };
                 let item = &st.rows[index.unwrap_or_default()];
                 let params = json!({ "HubName_str": ctx.hub(), id: item.get(id).cloned().unwrap_or_default() });
@@ -1673,7 +1673,7 @@ impl Model {
     /// The notice's restart button.
     pub fn restart(&mut self, page: u64) -> Step {
         if !self.pages.contains_key(&page) {
-            return Step::Nothing;
+            return Step::Idle;
         }
         self.pending = Some(Pending::Confirm(Then::Restart { page }));
         confirm(
@@ -1761,7 +1761,7 @@ impl Model {
 
     pub async fn start_setup(&mut self, id: &str) -> Step {
         let Some(server) = parse_id(id) else {
-            return Step::Nothing;
+            return Step::Idle;
         };
         let Some(s) = self.sessions.get(&server) else {
             return failed("Not connected.");

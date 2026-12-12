@@ -1,0 +1,85 @@
+name: Android
+
+on:
+  push:
+    branches: [main, 'release-check/**', 'feat/**']
+  pull_request:
+  workflow_dispatch:
+
+env:
+  ANDROID_TARGETS: aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+
+jobs:
+  # The APK for every ABI.
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Rust (from rust-toolchain.toml) and the Android targets
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add $ANDROID_TARGETS
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install cargo-ndk --locked
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build the APK
+        working-directory: android
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: ./gradlew assembleDebug assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vpnsmgr-android
+          path: android/app/build/outputs/apk/
+
+  # The app on an emulator against a real SoftEther VPN Server on the runner.
+  live:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Rust (from rust-toolchain.toml) and the emulator's target
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install cargo-ndk --locked
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: ./scripts/linux-deps.sh
+      - name: Build and start upstream SoftEther VPN Server
+        run: ./scripts/live-server.sh "$RUNNER_TEMP/softether" livepw 5555
+      - name: Live screen model test
+        env:
+          VPNSMGR_LIVE_PASSWORD: livepw
+        run: cargo test -p vpnsmgr-mobile --test live_mobile -- --ignored --nocapture
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build the test APKs
+        working-directory: android
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: ./gradlew assembleDebug assembleDebugAndroidTest -PrustTargets=x86_64
+      - name: Live UI test on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          disable-animations: true
+          working-directory: android
+          script: ./gradlew connectedDebugAndroidTest -PrustTargets=x86_64 -Pandroid.testInstrumentationRunnerArguments.password=livepw
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: android-test-report
+          path: android/app/build/reports/androidTests/
