@@ -57,7 +57,8 @@ jobs:
         env:
           VPNSMGR_LIVE_PASSWORD: livepw
         run: cargo test -p vpnsmgr --test live_pages -- --ignored --nocapture --test-threads=1
-      - name: Live easy setup test
+      - name: Live easy setup test, and the WinPcap notice without SeLow
         env:
           VPNSMGR_LIVE_PASSWORD: livepw
+          VPNSMGR_TEST_HAMCORE: ${{ runner.temp }}\softether\server\hamcore.se2
         run: cargo test -p vpnsmgr --test live_setup -- --ignored --nocapture --test-threads=1
