@@ -117,12 +117,12 @@ pub fn find_winpcap_installer(paths: &[PathBuf]) -> Option<(PathBuf, Vec<u8>)> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::Write;
 
     /// An archive as `hamcorebuilder` writes it.
-    fn build(files: &[(&str, &[u8])]) -> Vec<u8> {
+    pub(crate) fn build(files: &[(&str, &[u8])]) -> Vec<u8> {
         let packed: Vec<Vec<u8>> = files
             .iter()
             .map(|(_, d)| {

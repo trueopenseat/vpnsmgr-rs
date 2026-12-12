@@ -948,6 +948,40 @@ impl Render for PageView {
 mod tests {
     use super::*;
 
+    /// Runs the installer out of an archive as the bridge page does, with a
+    /// Windows tool standing in for WinPcap's: started, waited for, and its
+    /// failure reported.
+    #[cfg(windows)]
+    fn archive_with(tool: &str) -> std::path::PathBuf {
+        let sys = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let exe = std::fs::read(std::path::Path::new(&sys).join("System32").join(tool)).unwrap();
+        let data =
+            crate::hamcore::tests::build(&[(crate::hamcore::WINPCAP_INSTALLER, exe.as_slice())]);
+        let path = std::env::temp_dir().join(format!("vpnsmgr-test-{tool}.se2"));
+        std::fs::write(&path, data).unwrap();
+        path
+    }
+
+    #[cfg(windows)]
+    #[std::prelude::v1::test]
+    fn the_installer_is_run_and_waited_for() {
+        // whoami exits 0; where without arguments exits 2.
+        assert_eq!(run_winpcap_installer(&archive_with("whoami.exe")), Ok(()));
+        assert!(run_winpcap_installer(&archive_with("where.exe")).is_err());
+        assert!(
+            !std::env::temp_dir()
+                .join(crate::hamcore::WINPCAP_INSTALLER)
+                .exists()
+        );
+    }
+
+    #[cfg(not(windows))]
+    #[std::prelude::v1::test]
+    fn the_installer_only_runs_on_windows() {
+        let err = run_and_wait(std::path::Path::new("x.exe")).unwrap_err();
+        assert!(err.contains("only on Windows"));
+    }
+
     #[std::prelude::v1::test]
     fn reloads_keep_unsaved_edits() {
         assert!(reload_replaces(false, false));
