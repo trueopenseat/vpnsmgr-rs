@@ -53,12 +53,16 @@ pub fn run(action: &Action, row: &Value, env: &Env, window: &mut Window, cx: &mu
         } => {
             let env = env.clone();
             let (get, set, title, fields) = (*get, *set, form.title, form.fields.clone());
+            let form = form.clone();
             let params = key(&env.ctx, row);
             let window_handle = window.window_handle();
             cx.spawn(async move |cx| {
                 let r = ops::call(&env.client, get, &params).await;
                 let _ = cx.update_window(window_handle, |_, window, cx| match r {
-                    Ok(obj) => open_form(&env, title, fields, obj, true, set, "Saved", window, cx),
+                    Ok(obj) => {
+                        let obj = crate::spec::merge(form.with_defaults(obj), &params);
+                        open_form(&env, title, fields, obj, true, set, "Saved", window, cx)
+                    }
                     Err(e) => toast(&env.host, e, ToastKind::Error, cx),
                 });
             })

@@ -89,6 +89,11 @@ pub async fn connect(
             .map(|c| (c.caps_name, c.caps_value))
             .collect(),
     );
+    let mut caps = caps;
+    // Only VPN Gate builds answer GetVgsConfig; the official manager hides the page otherwise.
+    if client.get_vgs_config().await.is_ok() {
+        caps.0.insert("vpnsmgr_vgs".into(), 1);
+    }
     let kind = detect_kind(&info, &caps);
     Ok(Session {
         profile: profile.clone(),
@@ -162,7 +167,7 @@ mod tests {
         let r = connect(&p, "pw", tokio::runtime::Handle::current()).await;
         if r.is_ok() {
             let order: Vec<String> = calls.lock().unwrap().iter().map(|c| c.0.clone()).collect();
-            assert_eq!(order, ["GetServerInfo", "GetCaps"]);
+            assert_eq!(order, ["GetServerInfo", "GetCaps", "GetVgsConfig"]);
         }
         r
     }

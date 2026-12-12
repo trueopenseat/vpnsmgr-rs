@@ -46,13 +46,15 @@ fn nav_for(session: &Session, scope: &Scope) -> Vec<(&'static str, Nav)> {
         Scope::Server => {
             let mut v = vec![("Dashboard", Nav::Dashboard)];
             v.extend(
-                pages::server_pages(session.kind, session.hub_admin().is_some())
-                    .into_iter()
-                    .map(|(n, p)| (n, Nav::Page(Box::new(p)))),
+                pages::server_pages(session.kind, session.hub_admin().is_some(), &|c| {
+                    session.caps.has(c)
+                })
+                .into_iter()
+                .map(|(n, p)| (n, Nav::Page(Box::new(p)))),
             );
             v
         }
-        Scope::Hub(_) => pages::hub_pages(session.kind)
+        Scope::Hub(_) => pages::hub_pages(session.kind, &|c| session.caps.has(c))
             .into_iter()
             .map(|(n, p)| (n, Nav::Page(Box::new(p))))
             .collect(),

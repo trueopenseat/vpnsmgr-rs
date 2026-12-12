@@ -88,7 +88,16 @@ pub const PASS_DISCARD: &[(u32, &str)] = &[(0, "Pass"), (1, "Discard")];
 // ----- helpers -------------------------------------------------------------
 
 fn form(title: &'static str, fields: Vec<Field>) -> Form {
-    Form { title, fields }
+    Form {
+        title,
+        fields,
+        defaults: None,
+    }
+}
+
+/// The server's default security policy (`GetDefaultPolicy` in Account.c).
+pub fn default_policy() -> Value {
+    json!({"policy:Access_bool": true, "policy:MaxConnection_u32": 32, "policy:TimeOut_u32": 20})
 }
 
 fn none() -> ParamsFn {
@@ -999,7 +1008,8 @@ pub fn openvpn_sstp() -> SettingsPage {
     p.fields = vec![
         Field::bool("EnableOpenVPN_bool", "Enable OpenVPN clone server"),
         Field::text("OpenVPNPortList_str", "OpenVPN UDP ports")
-            .help("Separate ports with commas, e.g. 1194, 1195."),
+            .help("Separate ports with commas, e.g. 1194, 1195.")
+            .optional(),
         Field::bool("EnableSSTP_bool", "Enable MS-SSTP VPN clone server"),
     ];
     p.actions = vec![Action::SaveFile {
@@ -1209,7 +1219,7 @@ fn user_form(title: &'static str) -> Form {
         Field::text("Realname_utf", "Full name"),
         Field::text("Note_utf", "Note"),
         Field::text("GroupName_str", "Group name").help("Empty for no group."),
-        Field::date("ExpireTime_dt", "Expires (UTC)").help("Empty = never."),
+        Field::date("ExpireTime_dt", "Expires (UTC)"),
         Field::section("Authentication"),
         Field::choice("AuthType_u32", "Authentication type", USER_AUTH),
         Field::password("Auth_Password_str", "Password (password authentication)")
@@ -1236,7 +1246,10 @@ fn user_form(title: &'static str) -> Form {
         ),
     ];
     f.extend(policy_fields());
-    form(title, f)
+    Form {
+        defaults: Some(default_policy),
+        ..form(title, f)
+    }
 }
 
 pub fn users() -> ListPage {
@@ -1305,7 +1318,10 @@ fn group_form(title: &'static str) -> Form {
         Field::text("Note_utf", "Note"),
     ];
     f.extend(policy_fields());
-    form(title, f)
+    Form {
+        defaults: Some(default_policy),
+        ..form(title, f)
+    }
 }
 
 pub fn groups() -> ListPage {
@@ -1977,7 +1993,8 @@ pub fn radius() -> SettingsPage {
         Field::int("RadiusPort_u32", "Port", 0, 65535),
         Field::password("RadiusSecret_str", "Shared secret")
             .help("Leave empty to keep the current secret."),
-        Field::int("RadiusRetryInterval_u32", "Retry interval (ms)", 500, 10000),
+        Field::int("RadiusRetryInterval_u32", "Retry interval (ms)", 0, 10000)
+            .help("0 uses the default (500 ms)."),
     ];
     p
 }
@@ -2197,10 +2214,15 @@ pub fn hub_message() -> SettingsPage {
     p
 }
 
+/// Capability names (from `GetCaps`) that enable a page, as the official
+/// manager uses them. `vpnsmgr_vgs` is set when `GetVgsConfig` works.
+pub type HasCap<'a> = &'a dyn Fn(&str) -> bool;
+
 /// All pages of the server view, in navigation order, for this server.
 pub fn server_pages(
     kind: crate::session::ServerKind,
     hub_admin: bool,
+    has: HasCap,
 ) -> Vec<(&'static str, Page)> {
     use crate::session::ServerKind::*;
     let ccd = crate::session::can_create_delete_hubs(kind, hub_admin);
@@ -2211,76 +2233,197 @@ pub fn server_pages(
     if hub_admin {
         return v;
     }
-    v.push(("Listeners", Page::List(listeners())));
-    v.push(("Connections", Page::List(connections())));
-    v.push(("Encryption", Page::Settings(encryption())));
-    v.push(("Keep-alive", Page::Settings(keep_alive())));
-    v.push(("Syslog", Page::Settings(syslog())));
-    v.push(("Local bridges", Page::List(local_bridges())));
-    v.push(("Network adapters", Page::List(ethernet_devices())));
+    let mut add = |cap: Option<&str>, name: &'static str, page: Page| {
+        if cap.is_none_or(has) {
+            v.push((name, page));
+        }
+    };
+    add(None, "Listeners", Page::List(listeners()));
+    add(None, "Connections", Page::List(connections()));
+    add(None, "Encryption", Page::Settings(encryption()));
+    add(None, "Keep-alive", Page::Settings(keep_alive()));
+    add(Some("b_support_syslog"), "Syslog", Page::Settings(syslog()));
+    add(
+        Some("b_local_bridge"),
+        "Local bridges",
+        Page::List(local_bridges()),
+    );
+    add(
+        Some("b_local_bridge"),
+        "Network adapters",
+        Page::List(ethernet_devices()),
+    );
     if kind != Bridge {
-        v.push(("Layer 3 switches", Page::List(l3_switches())));
-        v.push(("Clustering", Page::Settings(cluster_settings())));
+        add(
+            Some("b_support_layer3"),
+            "Layer 3 switches",
+            Page::List(l3_switches()),
+        );
+        add(
+            Some("b_support_cluster"),
+            "Clustering",
+            Page::Settings(cluster_settings()),
+        );
     }
     if kind == ClusterController {
-        v.push(("Cluster members", Page::List(cluster_members())));
+        add(None, "Cluster members", Page::List(cluster_members()));
     }
     if kind == ClusterMember {
-        v.push((
+        add(
+            None,
             "Controller connection",
             Page::Settings(cluster_connection()),
-        ));
+        );
     }
     if kind != Bridge {
-        v.push(("IPsec / L2TP", Page::Settings(ipsec())));
-        v.push(("EtherIP / L2TPv3", Page::List(etherip_ids())));
-        v.push(("OpenVPN / SSTP", Page::Settings(openvpn_sstp())));
-        v.push(("VPN over ICMP / DNS", Page::Settings(special_listeners())));
+        add(
+            Some("b_support_ipsec"),
+            "IPsec / L2TP",
+            Page::Settings(ipsec()),
+        );
+        add(
+            Some("b_support_ipsec"),
+            "EtherIP / L2TPv3",
+            Page::List(etherip_ids()),
+        );
+        add(
+            Some("b_support_openvpn"),
+            "OpenVPN / SSTP",
+            Page::Settings(openvpn_sstp()),
+        );
+        add(
+            Some("b_support_special_listener"),
+            "VPN over ICMP / DNS",
+            Page::Settings(special_listeners()),
+        );
     }
-    v.push(("Dynamic DNS", Page::Settings(ddns())));
-    v.push(("DDNS proxy", Page::Settings(ddns_proxy())));
+    add(
+        Some("b_support_ddns"),
+        "Dynamic DNS",
+        Page::Settings(ddns()),
+    );
+    add(
+        Some("b_support_ddns_proxy"),
+        "DDNS proxy",
+        Page::Settings(ddns_proxy()),
+    );
     if kind != Bridge {
-        v.push(("VPN Azure", Page::Settings(azure())));
+        add(
+            Some("b_support_azure"),
+            "VPN Azure",
+            Page::Settings(azure()),
+        );
     }
-    v.push(("Log files", Page::List(log_files())));
-    v.push(("Configuration file", Page::Settings(config_file())));
-    v.push(("Capabilities", Page::List(capabilities())));
-    v.push(("VPN Gate", Page::Settings(vgs())));
+    add(
+        Some("b_support_read_log"),
+        "Log files",
+        Page::List(log_files()),
+    );
+    add(
+        Some("b_support_config_rw"),
+        "Configuration file",
+        Page::Settings(config_file()),
+    );
+    add(None, "Capabilities", Page::List(capabilities()));
+    add(Some("vpnsmgr_vgs"), "VPN Gate", Page::Settings(vgs()));
     v
 }
 
 /// All pages of a hub, in navigation order.
-pub fn hub_pages(kind: crate::session::ServerKind) -> Vec<(&'static str, Page)> {
+pub fn hub_pages(kind: crate::session::ServerKind, has: HasCap) -> Vec<(&'static str, Page)> {
     use crate::session::{Page as P, page_visible};
-    let mut v: Vec<(&'static str, Page)> = vec![("Status", Page::Settings(hub_status()))];
     let show = |p: P| page_visible(kind, false, p);
-    if show(P::Users) {
-        v.push(("Users", Page::List(users())));
-    }
-    if show(P::Groups) {
-        v.push(("Groups", Page::List(groups())));
-    }
-    if show(P::AccessList) {
-        v.push(("Access list", Page::Array(access_list())));
-    }
-    v.push(("Sessions", Page::List(sessions())));
-    v.push(("MAC table", Page::List(mac_table())));
-    v.push(("IP table", Page::List(ip_table())));
-    v.push(("SecureNAT", Page::Settings(securenat())));
-    v.push(("NAT table", Page::List(nat_table())));
-    v.push(("DHCP leases", Page::List(dhcp_table())));
-    v.push(("Cascades", Page::List(cascades())));
-    v.push(("Log settings", Page::Settings(hub_log())));
-    if show(P::Users) {
-        v.push(("RADIUS", Page::Settings(radius())));
-        v.push(("Trusted CAs", Page::List(trusted_cas())));
-        v.push(("Revoked certificates", Page::List(crl())));
-    }
-    v.push(("IP access control", Page::Array(ip_access_control())));
-    v.push(("Admin options", Page::Array(hub_admin_options())));
-    v.push(("Extended options", Page::Array(hub_ext_options())));
-    v.push(("Default options", Page::List(default_admin_options())));
-    v.push(("Message", Page::Settings(hub_message())));
+    let mut v: Vec<(&'static str, Page)> = vec![];
+    let mut add = |ok: bool, cap: Option<&str>, name: &'static str, page: Page| {
+        if ok && cap.is_none_or(has) {
+            v.push((name, page));
+        }
+    };
+    add(true, None, "Status", Page::Settings(hub_status()));
+    add(show(P::Users), None, "Users", Page::List(users()));
+    add(show(P::Groups), None, "Groups", Page::List(groups()));
+    add(
+        show(P::AccessList),
+        None,
+        "Access list",
+        Page::Array(access_list()),
+    );
+    add(true, None, "Sessions", Page::List(sessions()));
+    add(true, None, "MAC table", Page::List(mac_table()));
+    add(true, None, "IP table", Page::List(ip_table()));
+    add(
+        true,
+        Some("b_support_securenat"),
+        "SecureNAT",
+        Page::Settings(securenat()),
+    );
+    add(
+        true,
+        Some("b_support_securenat"),
+        "NAT table",
+        Page::List(nat_table()),
+    );
+    add(
+        true,
+        Some("b_support_securenat"),
+        "DHCP leases",
+        Page::List(dhcp_table()),
+    );
+    add(
+        true,
+        Some("b_support_cascade"),
+        "Cascades",
+        Page::List(cascades()),
+    );
+    add(true, None, "Log settings", Page::Settings(hub_log()));
+    add(
+        show(P::Users),
+        Some("b_support_radius"),
+        "RADIUS",
+        Page::Settings(radius()),
+    );
+    add(
+        show(P::Users),
+        None,
+        "Trusted CAs",
+        Page::List(trusted_cas()),
+    );
+    add(
+        show(P::Users),
+        Some("b_support_crl"),
+        "Revoked certificates",
+        Page::List(crl()),
+    );
+    add(
+        true,
+        Some("b_support_ac"),
+        "IP access control",
+        Page::Array(ip_access_control()),
+    );
+    add(
+        true,
+        Some("b_support_hub_admin_option"),
+        "Admin options",
+        Page::Array(hub_admin_options()),
+    );
+    add(
+        true,
+        Some("b_support_hub_ext_options"),
+        "Extended options",
+        Page::Array(hub_ext_options()),
+    );
+    add(
+        true,
+        Some("b_support_hub_admin_option"),
+        "Default options",
+        Page::List(default_admin_options()),
+    );
+    add(
+        true,
+        Some("b_support_msg"),
+        "Message",
+        Page::Settings(hub_message()),
+    );
     v
 }
 
@@ -2513,8 +2656,8 @@ mod tests {
             ServerKind::ClusterMember,
             ServerKind::Bridge,
         ] {
-            v.extend(server_pages(kind, false));
-            v.extend(hub_pages(kind));
+            v.extend(server_pages(kind, false, &|_| true));
+            v.extend(hub_pages(kind, &|_| true));
         }
         v.extend(l3_switch_pages());
         v
@@ -2555,10 +2698,33 @@ mod tests {
     #[test]
     fn bridge_has_no_hub_list_and_hub_admin_has_no_server_pages() {
         let names = |v: Vec<(&'static str, Page)>| v.into_iter().map(|p| p.0).collect::<Vec<_>>();
-        assert!(!names(server_pages(ServerKind::Bridge, false)).contains(&"Hubs"));
-        assert!(names(server_pages(ServerKind::Standalone, true)).is_empty());
-        assert!(!names(hub_pages(ServerKind::ClusterMember)).contains(&"Users"));
-        assert!(names(hub_pages(ServerKind::Standalone)).contains(&"Users"));
+        let all = &|_: &str| true;
+        assert!(!names(server_pages(ServerKind::Bridge, false, all)).contains(&"Hubs"));
+        assert!(names(server_pages(ServerKind::Standalone, true, all)).is_empty());
+        assert!(!names(hub_pages(ServerKind::ClusterMember, all)).contains(&"Users"));
+        assert!(names(hub_pages(ServerKind::Standalone, all)).contains(&"Users"));
+    }
+
+    #[test]
+    fn pages_follow_capabilities() {
+        let names = |v: Vec<(&'static str, Page)>| v.into_iter().map(|p| p.0).collect::<Vec<_>>();
+        let none = &|_: &str| false;
+        let s = names(server_pages(ServerKind::Standalone, false, none));
+        assert_eq!(
+            s,
+            [
+                "Hubs",
+                "Listeners",
+                "Connections",
+                "Encryption",
+                "Keep-alive",
+                "Capabilities"
+            ]
+        );
+        let h = names(hub_pages(ServerKind::Standalone, none));
+        assert!(!h.contains(&"SecureNAT") && !h.contains(&"Cascades") && h.contains(&"Users"));
+        let vgs = &|c: &str| c == "vpnsmgr_vgs";
+        assert!(names(server_pages(ServerKind::Standalone, false, vgs)).contains(&"VPN Gate"));
     }
 
     #[test]
@@ -2593,6 +2759,17 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn user_edit_starts_from_the_default_policy() {
+        let Action::Edit { form, .. } = &users().actions[1] else {
+            panic!()
+        };
+        let v = form.with_defaults(json!({"Name_str": "a", "policy:MaxConnection_u32": 5}));
+        assert_eq!(v["policy:Access_bool"], true);
+        assert_eq!(v["policy:TimeOut_u32"], 20);
+        assert_eq!(v["policy:MaxConnection_u32"], 5, "server values win");
     }
 
     #[test]

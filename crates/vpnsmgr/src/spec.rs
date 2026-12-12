@@ -53,9 +53,16 @@ pub struct Field {
     /// Editable only when creating (e.g. names used as keys).
     pub create_only: bool,
     pub help: Option<&'static str>,
+    /// Shown and sent only if the server's object has the key (fields that
+    /// some server versions no longer have).
+    pub optional: bool,
 }
 
 impl Field {
+    /// Whether this field applies to `obj` (see `optional`).
+    pub fn applies_to(&self, obj: &Value) -> bool {
+        !self.optional || !get(obj, self.key).is_null()
+    }
     fn new(key: &'static str, label: &'static str, kind: FieldKind) -> Self {
         Field {
             key,
@@ -64,6 +71,7 @@ impl Field {
             required: false,
             create_only: false,
             help: None,
+            optional: false,
         }
     }
     pub fn text(key: &'static str, label: &'static str) -> Self {
@@ -126,6 +134,10 @@ impl Field {
     }
     pub fn required(mut self) -> Self {
         self.required = true;
+        self
+    }
+    pub fn optional(mut self) -> Self {
+        self.optional = true;
         self
     }
     pub fn create_only(mut self) -> Self {
@@ -269,7 +281,11 @@ pub fn initial(field: &Field, obj: &Value) -> Input {
     match &field.kind {
         FieldKind::Bool => Input::Bool(get_bool(obj, field.key)),
         FieldKind::Choice(opts) => {
-            let v = get_u64(obj, field.key) as u32;
+            // Yes/no choices (Pass/Discard, Allow/Deny) sit on `_bool` keys.
+            let v = match get(obj, field.key) {
+                Value::Bool(b) => *b as u32,
+                _ => get_u64(obj, field.key) as u32,
+            };
             Input::Choice(if opts.iter().any(|o| o.0 == v) || opts.is_empty() {
                 v
             } else {
@@ -296,6 +312,11 @@ pub fn initial(field: &Field, obj: &Value) -> Input {
             Input::Text(String::from_utf8_lossy(&get_bin(obj, field.key)).into_owned())
         }
         FieldKind::Ipv6Bin => Input::Text(ipv6_text(&get_bin(obj, field.key))),
+        // Unset IPv4 addresses come back as "::" on some servers.
+        FieldKind::Ipv4 => {
+            let s = get_str(obj, field.key);
+            Input::Text(if s == "::" { String::new() } else { s })
+        }
         // Holds base64; the view shows the size and a "Load…" button.
         FieldKind::File => Input::Text(get_str(obj, field.key)),
         _ => Input::Text(get_str(obj, field.key)),
@@ -337,7 +358,9 @@ pub fn apply(
     let mut obj: Map<String, Value> = base.as_object().cloned().unwrap_or_default();
     let mut errors = vec![];
     for (i, (f, input)) in fields.iter().zip(inputs).enumerate() {
-        if matches!(f.kind, FieldKind::ReadOnly | FieldKind::Section) || (editing && f.create_only)
+        if matches!(f.kind, FieldKind::ReadOnly | FieldKind::Section)
+            || (editing && f.create_only)
+            || !f.applies_to(base)
         {
             continue;
         }
@@ -352,6 +375,7 @@ pub fn apply(
         }
         let value = match (&f.kind, input) {
             (FieldKind::Bool, Input::Bool(b)) => json!(b),
+            (FieldKind::Choice(_), Input::Choice(c)) if f.key.ends_with("_bool") => json!(*c != 0),
             (FieldKind::Choice(_), Input::Choice(c)) => json!(c),
             (FieldKind::Password, _) if text.is_empty() => continue,
             (FieldKind::Password, _) => json!(input.text()),
@@ -363,7 +387,10 @@ pub fn apply(
                 }
             },
             (FieldKind::Ipv4, _) => {
-                if text.is_empty() {
+                if text.is_empty() && get_str(base, f.key) == "::" {
+                    // Left unset: give back the server's own "unset".
+                    json!("::")
+                } else if text.is_empty() {
                     json!("0.0.0.0")
                 } else if text.parse::<Ipv4Addr>().is_ok() {
                     json!(text)
@@ -540,6 +567,24 @@ pub fn choice_label(options: &[(u32, &str)], v: u32) -> String {
 pub struct Form {
     pub title: &'static str,
     pub fields: Vec<Field>,
+    /// Values for keys the server left out (e.g. the default security
+    /// policy for a user that has none yet).
+    pub defaults: Option<fn() -> Value>,
+}
+
+impl Form {
+    /// `obj` with `defaults` filled in where a key is missing.
+    pub fn with_defaults(&self, obj: Value) -> Value {
+        let (Some(d), Value::Object(mut o)) = (self.defaults, obj.clone()) else {
+            return obj;
+        };
+        if let Value::Object(dm) = d() {
+            for (k, v) in dm {
+                o.entry(k).or_insert(v);
+            }
+        }
+        Value::Object(o)
+    }
 }
 
 /// A page another page can open for a row.
@@ -737,6 +782,18 @@ pub fn move_item(items: &mut [Value], i: usize, delta: isize, priority_key: Opti
     true
 }
 
+/// `obj` with every key of `params` written over it. Saves use this so the
+/// object goes back to the hub the page is for, even when the server's
+/// answer left the hub name empty (`GetHubMsg` does).
+pub fn merge(mut obj: Value, params: &Value) -> Value {
+    if let (Some(o), Some(p)) = (obj.as_object_mut(), params.as_object()) {
+        for (k, v) in p {
+            o.insert(k.clone(), v.clone());
+        }
+    }
+    obj
+}
+
 pub fn params(f: impl Fn(&Ctx, &Value) -> Value + 'static) -> ParamsFn {
     Rc::new(f)
 }
@@ -754,6 +811,72 @@ pub fn hub_only() -> ParamsFn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn optional_fields_follow_the_server_object() {
+        let f = vec![
+            Field::text("Ports_str", "Ports").optional(),
+            Field::bool("On_bool", "On"),
+        ];
+        let inputs = vec![Input::Text("1194".into()), Input::Bool(true)];
+        let v = apply(&f, &json!({}), &inputs, true).unwrap();
+        assert_eq!(v, json!({"On_bool": true}));
+        let v = apply(&f, &json!({"Ports_str": ""}), &inputs, true).unwrap();
+        assert_eq!(v["Ports_str"], "1194");
+    }
+
+    #[test]
+    fn choice_over_a_bool_key_reads_and_writes_bools() {
+        let f = vec![Field::choice(
+            "Discard_bool",
+            "Action",
+            &[(0, "Pass"), (1, "Discard")],
+        )];
+        assert_eq!(
+            initial(&f[0], &json!({"Discard_bool": true})),
+            Input::Choice(1)
+        );
+        assert_eq!(
+            initial(&f[0], &json!({"Discard_bool": false})),
+            Input::Choice(0)
+        );
+        let v = apply(&f, &json!({}), &[Input::Choice(1)], true).unwrap();
+        assert_eq!(v, json!({"Discard_bool": true}));
+        let v = apply(&f, &json!({}), &[Input::Choice(0)], true).unwrap();
+        assert_eq!(v, json!({"Discard_bool": false}));
+    }
+
+    #[test]
+    fn unset_ipv4_reads_as_empty() {
+        let f = Field::ipv4("Dns_ip", "DNS");
+        assert_eq!(
+            initial(&f, &json!({"Dns_ip": "::"})),
+            Input::Text(String::new())
+        );
+        assert_eq!(
+            initial(&f, &json!({"Dns_ip": "1.1.1.1"})),
+            Input::Text("1.1.1.1".into())
+        );
+        let fs = vec![f];
+        let empty = [Input::Text(String::new())];
+        assert_eq!(
+            apply(&fs, &json!({"Dns_ip": "::"}), &empty, true).unwrap()["Dns_ip"],
+            "::"
+        );
+        assert_eq!(
+            apply(&fs, &json!({}), &empty, true).unwrap()["Dns_ip"],
+            "0.0.0.0"
+        );
+    }
+
+    #[test]
+    fn merge_overrides_hub_name() {
+        let v = merge(
+            json!({"HubName_str": "", "Msg_bin": ""}),
+            &json!({"HubName_str": "H"}),
+        );
+        assert_eq!(v, json!({"HubName_str": "H", "Msg_bin": ""}));
+    }
 
     fn fields() -> Vec<Field> {
         vec![

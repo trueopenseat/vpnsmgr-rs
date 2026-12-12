@@ -21,3 +21,7 @@ jobs:
         env:
           VPNSMGR_LIVE_PASSWORD: livepw
         run: cargo test -p softether-api --test live -- --ignored --nocapture
+      - name: Live page tests (every screen loads, saves unchanged, actions run)
+        env:
+          VPNSMGR_LIVE_PASSWORD: livepw
+        run: cargo test -p vpnsmgr --test live_pages -- --ignored --nocapture

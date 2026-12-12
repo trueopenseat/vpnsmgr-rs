@@ -183,6 +183,9 @@ impl Render for FormView {
         let theme = cx.theme().clone();
         let mut col = v_flex().gap_2().w_full();
         for (i, f) in self.fields.iter().enumerate() {
+            if !f.applies_to(&self.base) {
+                continue;
+            }
             if f.kind == FieldKind::Section {
                 col = col.child(
                     div()
