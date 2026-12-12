@@ -2743,11 +2743,14 @@ pub fn server_pages(
         "Dynamic DNS",
         Page::Settings(ddns()),
     );
-    add(
-        Some("b_support_ddns_proxy"),
-        "DDNS proxy",
-        Page::Settings(ddns_proxy()),
-    );
+    // As the official manager, whose proxy button is in the DDNS dialog.
+    if has("b_support_ddns") {
+        add(
+            Some("b_support_ddns_proxy"),
+            "DDNS proxy",
+            Page::Settings(ddns_proxy()),
+        );
+    }
     if kind != Bridge {
         add(
             Some("b_support_azure"),
@@ -3454,6 +3457,14 @@ mod tests {
         assert!(!h.contains(&"SecureNAT") && !h.contains(&"Cascades") && h.contains(&"Users"));
         let vgs = &|c: &str| c == "vpnsmgr_vgs";
         assert!(names(server_pages(ServerKind::Standalone, false, vgs)).contains(&"VPN Gate"));
+        // The official manager's proxy button is inside the DDNS dialog: a
+        // server without a DDNS client (b_support_ddns off) refuses both.
+        let proxy_only = &|c: &str| c == "b_support_ddns_proxy";
+        assert!(
+            !names(server_pages(ServerKind::Standalone, false, proxy_only)).contains(&"DDNS proxy")
+        );
+        let both = &|c: &str| c.starts_with("b_support_ddns");
+        assert!(names(server_pages(ServerKind::Standalone, false, both)).contains(&"DDNS proxy"));
     }
 
     #[test]

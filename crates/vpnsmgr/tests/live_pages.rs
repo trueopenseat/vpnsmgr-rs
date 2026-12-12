@@ -171,6 +171,10 @@ fn resave(fields: &[spec::Field], obj: &Value) -> Result<Value, String> {
     })
 }
 
+/// Fields an older server reports as 0 while unset and fills with its default
+/// once saved, as it does for the official manager, which shows 0 as blank.
+const ZERO_FILLED_ON_SAVE: &[&str] = &["RadiusRetryInterval_u32"];
+
 /// Fields whose value differs between two reads of the same object.
 fn changed(fields: &[spec::Field], before: &Value, after: &Value) -> Vec<String> {
     fields
@@ -182,6 +186,7 @@ fn changed(fields: &[spec::Field], before: &Value, after: &Value) -> Vec<String>
             )
         })
         .filter(|f| spec::get(before, f.key) != spec::get(after, f.key))
+        .filter(|f| !(ZERO_FILLED_ON_SAVE.contains(&f.key) && spec::get_u64(before, f.key) == 0))
         .map(|f| {
             format!(
                 "{}: {} -> {}",
