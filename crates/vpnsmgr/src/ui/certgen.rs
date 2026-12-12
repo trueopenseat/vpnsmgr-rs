@@ -3,7 +3,7 @@
 
 use super::form::FormView;
 use super::{ButtonKind, Modal, ModalButton, ModalHost, ToastKind, toast};
-use crate::certgen::{self, Generated};
+use crate::certgen::{self, file_stem};
 use crate::spec::{get_str, get_u64};
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
@@ -101,7 +101,7 @@ fn create(host: &Entity<ModalHost>, v: serde_json::Value, cx: &mut App) {
                 }
             }
         } else {
-            pem_files(&g, &name)
+            g.pem_files(&name)
         };
         let mut saved = Vec::new();
         let mut dir = default_dir();
@@ -197,37 +197,10 @@ fn to_card(
     super::smartcard::choose_card(host, module, remember, then, window, cx);
 }
 
-fn pem_files(g: &Generated, name: &str) -> Vec<(String, Vec<u8>)> {
-    vec![
-        (format!("{name}.cer"), g.cert_pem().into_bytes()),
-        (format!("{name}.key"), g.key_pem().into_bytes()),
-    ]
-}
-
 fn default_dir() -> PathBuf {
     directories::UserDirs::new()
         .and_then(|u| u.document_dir().map(|d| d.to_path_buf()))
         .unwrap_or_else(super::files::downloads_dir)
-}
-
-/// A file name from the common name: letters, digits, `-`, `_` and `.`.
-pub fn file_stem(cn: &str) -> String {
-    let s: String = cn
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || "-_.".contains(c) {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let s = s.trim_matches('.').to_string();
-    if s.is_empty() {
-        "certificate".into()
-    } else {
-        s
-    }
 }
 
 #[cfg(test)]

@@ -458,7 +458,7 @@ impl ManagerView {
         cx.spawn(async move |_, cx| {
             let r = match task.await {
                 Ok(der) => {
-                    let file = format!("{}.cer", super::certgen::file_stem(&o.name));
+                    let file = format!("{}.cer", crate::certgen::file_stem(&o.name));
                     super::files::save(cx, &super::files::downloads_dir(), &file, &der).await
                 }
                 Err(e) => Err(e),

@@ -51,6 +51,14 @@ impl Generated {
         pem("PRIVATE KEY", &self.key_pkcs8_der)
     }
     /// A PKCS#12 file holding the certificate and key, encrypted with `password`.
+    /// The certificate and key as `name.cer` and `name.key` (PEM).
+    pub fn pem_files(&self, name: &str) -> Vec<(String, Vec<u8>)> {
+        vec![
+            (format!("{name}.cer"), self.cert_pem().into_bytes()),
+            (format!("{name}.key"), self.key_pem().into_bytes()),
+        ]
+    }
+
     pub fn pkcs12(&self, password: &str, name: &str) -> Result<Vec<u8>, String> {
         let cert =
             p12_keystore::Certificate::from_der(&self.cert_der).map_err(|e| e.to_string())?;
@@ -355,6 +363,26 @@ pub fn load_key_pair(
         load_key(key_file, password)?
     };
     Ok(KeyPairFiles { cert, key, chain })
+}
+
+/// A file name from the common name: letters, digits, `-`, `_` and `.`.
+pub fn file_stem(cn: &str) -> String {
+    let s: String = cn
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || "-_.".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let s = s.trim_matches('.').to_string();
+    if s.is_empty() {
+        "certificate".into()
+    } else {
+        s
+    }
 }
 
 /// Output formats of the dialog.

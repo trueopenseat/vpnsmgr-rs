@@ -7,6 +7,7 @@ pub mod certgen;
 pub mod checks;
 pub mod config;
 pub mod connect_flow;
+pub mod dashboard;
 pub mod format;
 pub mod hamcore;
 pub mod loadable;
