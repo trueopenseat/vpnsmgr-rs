@@ -669,14 +669,15 @@ fn run_winpcap_installer(archive: &std::path::Path) -> Result<(), String> {
 
 #[cfg(windows)]
 fn run_and_wait(path: &std::path::Path) -> Result<(), String> {
-    // `start` goes through the shell, which asks for administrator rights
-    // when the installer needs them; `/WAIT` waits for it to finish.
-    let status = std::process::Command::new("cmd")
-        .arg("/C")
-        .arg("start")
-        .arg("")
-        .arg("/WAIT")
-        .arg(path)
+    // Start-Process goes through the shell, which asks for administrator
+    // rights when the installer needs them, waits, and passes on its exit
+    // code (`cmd /C start /WAIT` always reports success).
+    let quoted = path.display().to_string().replace('\'', "''");
+    let status = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command"])
+        .arg(format!(
+            "$p = Start-Process -FilePath '{quoted}' -Wait -PassThru; exit $p.ExitCode"
+        ))
         .status()
         .map_err(|e| format!("The installer did not start: {e}"))?;
     if status.success() {
