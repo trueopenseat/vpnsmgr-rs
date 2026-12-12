@@ -4,7 +4,7 @@
 // The core's modules, under the paths the views have always used.
 pub use vpnsmgr_core::{
     certgen, checks, config, connect_flow, format, hamcore, loadable, messages, ops, pages,
-    runtime, secrets, session, setup, smartcard, spec, updates,
+    runtime, secrets, server_form, session, setup, smartcard, spec, updates,
 };
 
 pub mod art;

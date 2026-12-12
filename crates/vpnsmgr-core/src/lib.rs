@@ -15,8 +15,10 @@ pub mod ops;
 pub mod pages;
 pub mod runtime;
 pub mod secrets;
+pub mod server_form;
 pub mod session;
 pub mod setup;
+#[cfg(feature = "smartcard")]
 pub mod smartcard;
 pub mod spec;
 pub mod updates;

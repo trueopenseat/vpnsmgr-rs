@@ -17,10 +17,13 @@ pub trait SecretStore: Send + Sync {
 }
 
 /// The OS keychain (macOS Keychain, Windows Credential Manager, Secret Service).
+#[cfg(feature = "keyring")]
 pub struct KeyringStore;
 
+#[cfg(feature = "keyring")]
 const SERVICE: &str = "vpnsmgr";
 
+#[cfg(feature = "keyring")]
 impl KeyringStore {
     fn entry(id: Uuid) -> Result<keyring::Entry, SecretError> {
         keyring::Entry::new(SERVICE, &id.to_string())
@@ -28,6 +31,7 @@ impl KeyringStore {
     }
 }
 
+#[cfg(feature = "keyring")]
 impl SecretStore for KeyringStore {
     fn get(&self, id: Uuid) -> Result<Option<String>, SecretError> {
         match Self::entry(id)?.get_password() {
