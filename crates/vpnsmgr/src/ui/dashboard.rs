@@ -21,6 +21,8 @@ pub struct Dashboard {
     loading: bool,
     last: Option<Instant>,
     commands: Vec<Action>,
+    /// `Some(is_bridge)` when Easy setup is offered.
+    easy_setup: Option<bool>,
 }
 
 /// Uptime text from a `GetServerStatus` result.
@@ -127,6 +129,7 @@ impl Dashboard {
         env: Env,
         kind_label: &'static str,
         commands: Vec<Action>,
+        easy_setup: Option<bool>,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut d = Dashboard {
@@ -139,6 +142,7 @@ impl Dashboard {
             loading: false,
             last: None,
             commands,
+            easy_setup,
         };
         let weak = cx.weak_entity();
         d.env.refresh = std::rc::Rc::new(move |cx| {
@@ -255,6 +259,11 @@ impl Render for Dashboard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let mut bar = h_flex().gap_2().flex_wrap();
+        if let Some(bridge) = self.easy_setup {
+            bar = bar.child(tool_button("easy-setup", "Easy setup…", true).on_click(
+                cx.listener(move |d, _, w, cx| super::setup::open(&d.env, bridge, w, cx)),
+            ));
+        }
         for (i, a) in self.commands.iter().enumerate() {
             let a2 = a.clone();
             bar = bar.child(
@@ -287,6 +296,9 @@ impl Render for Dashboard {
                             .on_click(cx.listener(|d, _, _, cx| d.reload(cx))),
                     ),
             );
+        if !self.commands.is_empty() || self.easy_setup.is_some() {
+            col = col.child(bar);
+        }
         if let Some(e) = &self.error {
             col = col.child(div().text_sm().text_color(theme.danger).child(e.clone()));
         }
@@ -311,7 +323,6 @@ impl Render for Dashboard {
             cards = cards.child(card("Activity", status_rows(s), cx));
         }
         col.child(cards)
-            .children((!self.commands.is_empty()).then_some(bar))
     }
 }
 

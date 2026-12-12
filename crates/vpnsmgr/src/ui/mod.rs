@@ -6,6 +6,7 @@ pub mod dashboard;
 pub mod form;
 pub mod page;
 pub mod server;
+pub mod setup;
 pub mod table;
 
 use gpui_kit::component::ActiveTheme;

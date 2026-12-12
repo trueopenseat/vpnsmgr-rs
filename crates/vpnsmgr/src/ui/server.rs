@@ -6,7 +6,7 @@ use super::actions::{Env, OpenFn};
 use super::dashboard::Dashboard;
 use super::page::PageView;
 use crate::pages;
-use crate::session::Session;
+use crate::session::{ServerKind, Session};
 use crate::spec::{Ctx, Page, Target, get_str};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::{h_flex, v_flex};
@@ -151,7 +151,16 @@ impl ServerView {
                     vec![]
                 };
                 let label = self.session.kind.label();
-                cx.new(|cx| Dashboard::new(env, label, commands, cx)).into()
+                // As in the official manager: only for a server administrator,
+                // and not on a cluster, whose hubs are managed differently.
+                let easy_setup = match self.session.kind {
+                    _ if self.session.hub_admin().is_some() => None,
+                    ServerKind::Standalone => Some(false),
+                    ServerKind::Bridge => Some(true),
+                    _ => None,
+                };
+                cx.new(|cx| Dashboard::new(env, label, commands, easy_setup, cx))
+                    .into()
             }
             Nav::Page(p) => cx.new(|cx| PageView::new(*p, env, window, cx)).into(),
         });
