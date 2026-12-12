@@ -112,3 +112,9 @@ manager follows the language of the installed build).
   SeLow driver; CI's Windows server has SeLow, so its notice stays hidden.
 - Licenses need a commercial (PacketiX) server; that screen and the WinPcap
   notice are tested with recorded answers.
+- Differences between server editions found this way and handled: SoftEther
+  VPN 4.x (the official Windows builds) names the DDNS proxy methods
+  `Get/SetDDnsInternetSettng`; the client retries under that name when a
+  server refuses the documented one. A 4.x server may also report the DDNS
+  proxy capability without a DDNS client, so, as in the official manager, the
+  proxy settings only show with Dynamic DNS.
