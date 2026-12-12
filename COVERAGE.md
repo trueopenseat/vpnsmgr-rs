@@ -108,8 +108,11 @@ manager follows the language of the installed build).
 - WinPcap: the installer is read from the official 4.44 `hamcore.se2` (in CI,
   and from the admin tools archive), and from an archive written by SoftEther's
   own `HamcoreBuild`, compared byte for byte with the shipped
-  `winpcap_installer.exe`. Running it needs a server without WinPcap or the
-  SeLow driver; CI's Windows server has SeLow, so its notice stays hidden.
+  `winpcap_installer.exe`. Running an installer out of an archive, waiting
+  for it and reporting its failure is tested on Windows in CI, with Windows
+  tools standing in for WinPcap's installer. Showing the notice needs a server
+  without WinPcap or the SeLow driver; CI's Windows server has SeLow, so there
+  it stays hidden.
 - Licenses need a commercial (PacketiX) server; that screen and the WinPcap
   notice are tested with recorded answers.
 - Differences between server editions found this way and handled: SoftEther
