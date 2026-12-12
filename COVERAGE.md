@@ -110,9 +110,12 @@ manager follows the language of the installed build).
   own `HamcoreBuild`, compared byte for byte with the shipped
   `winpcap_installer.exe`. Running an installer out of an archive, waiting
   for it and reporting its failure is tested on Windows in CI, with Windows
-  tools standing in for WinPcap's installer. Showing the notice needs a server
-  without WinPcap or the SeLow driver; CI's Windows server has SeLow, so there
-  it stays hidden.
+  tools standing in for WinPcap's installer. The notice itself only appears on
+  Windows 7 and older servers: from Windows 8 on, the official server installs
+  its own SeLow driver whenever it needs one, even with
+  `EnableSoftEtherKernelModeDriver` off (`IsEthSupported` and `SuInitEx` in
+  SoftEther's source), and never asks for WinPcap. CI's Windows Server checks
+  that it stays hidden there; the notice is tested with recorded answers.
 - Licenses need a commercial (PacketiX) server; that screen and the WinPcap
   notice are tested with recorded answers.
 - Differences between server editions found this way and handled: SoftEther
