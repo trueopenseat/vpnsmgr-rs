@@ -5,7 +5,7 @@
 //! (including a final NUL that is not stored), the name, the original size,
 //! the compressed size and the offset; each file is zlib-compressed.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 /// The installer's name inside the archive (`|winpcap_installer.exe` in the
@@ -116,37 +116,41 @@ pub fn find_winpcap_installer(paths: &[PathBuf]) -> Option<(PathBuf, Vec<u8>)> {
     })
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
-    use std::io::Write;
+/// Writes `files` as a `hamcore.se2` archive, as SoftEther's
+/// `hamcorebuilder` does (the format [`read`] reads).
+pub fn write(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let packed: Vec<Vec<u8>> = files
+        .iter()
+        .map(|(_, d)| {
+            let mut z = flate2::write::ZlibEncoder::new(Vec::new(), Default::default());
+            z.write_all(d).expect("writing to memory");
+            z.finish().expect("writing to memory")
+        })
+        .collect();
+    let header: usize = 11 + files.iter().map(|(n, _)| 16 + n.len()).sum::<usize>();
+    let mut out = b"HamCore".to_vec();
+    out.extend((files.len() as u32).to_be_bytes());
+    let mut offset = header;
+    for ((name, data), z) in files.iter().zip(&packed) {
+        out.extend((name.len() as u32 + 1).to_be_bytes());
+        out.extend(name.as_bytes());
+        out.extend((data.len() as u32).to_be_bytes());
+        out.extend((z.len() as u32).to_be_bytes());
+        out.extend((offset as u32).to_be_bytes());
+        offset += z.len();
+    }
+    for z in packed {
+        out.extend(z);
+    }
+    out
+}
 
-    /// An archive as `hamcorebuilder` writes it.
-    pub(crate) fn build(files: &[(&str, &[u8])]) -> Vec<u8> {
-        let packed: Vec<Vec<u8>> = files
-            .iter()
-            .map(|(_, d)| {
-                let mut z = flate2::write::ZlibEncoder::new(Vec::new(), Default::default());
-                z.write_all(d).unwrap();
-                z.finish().unwrap()
-            })
-            .collect();
-        let header: usize = 11 + files.iter().map(|(n, _)| 16 + n.len()).sum::<usize>();
-        let mut out = b"HamCore".to_vec();
-        out.extend((files.len() as u32).to_be_bytes());
-        let mut offset = header;
-        for ((name, data), z) in files.iter().zip(&packed) {
-            out.extend((name.len() as u32 + 1).to_be_bytes());
-            out.extend(name.as_bytes());
-            out.extend((data.len() as u32).to_be_bytes());
-            out.extend((z.len() as u32).to_be_bytes());
-            out.extend((offset as u32).to_be_bytes());
-            offset += z.len();
-        }
-        for z in packed {
-            out.extend(z);
-        }
-        out
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn build(files: &[(&str, &[u8])]) -> Vec<u8> {
+        write(files)
     }
 
     #[test]

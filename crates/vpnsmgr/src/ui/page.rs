@@ -956,8 +956,7 @@ mod tests {
     fn archive_with(tool: &str) -> std::path::PathBuf {
         let sys = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
         let exe = std::fs::read(std::path::Path::new(&sys).join("System32").join(tool)).unwrap();
-        let data =
-            crate::hamcore::tests::build(&[(crate::hamcore::WINPCAP_INSTALLER, exe.as_slice())]);
+        let data = crate::hamcore::write(&[(crate::hamcore::WINPCAP_INSTALLER, exe.as_slice())]);
         let path = std::env::temp_dir().join(format!("vpnsmgr-test-{tool}.se2"));
         std::fs::write(&path, data).unwrap();
         path
