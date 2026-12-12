@@ -150,8 +150,21 @@ impl FormView {
             prompt: Some("Open".into()),
         });
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = rx.await else {
-                return;
+            let paths = match rx.await {
+                Ok(Ok(Some(paths))) => paths,
+                Ok(Ok(None)) => return,
+                _ => {
+                    let _ = this.update(cx, |f, cx| {
+                        f.errors.insert(
+                            ix,
+                            "No file chooser is available on this desktop \
+                             (on Linux, install xdg-desktop-portal)."
+                                .into(),
+                        );
+                        cx.notify();
+                    });
+                    return;
+                }
             };
             let Some(path) = paths.into_iter().next() else {
                 return;

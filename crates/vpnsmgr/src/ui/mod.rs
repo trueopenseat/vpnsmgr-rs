@@ -2,7 +2,9 @@
 
 pub mod actions;
 pub mod app;
+pub mod certgen;
 pub mod dashboard;
+pub mod files;
 pub mod form;
 pub mod page;
 pub mod server;

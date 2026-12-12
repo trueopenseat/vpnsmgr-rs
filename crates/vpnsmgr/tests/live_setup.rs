@@ -96,3 +96,70 @@ async fn remote_access_and_edge_setups_apply() {
             .unwrap();
     }
 }
+
+/// Certificates from the certificate tool are accepted by the server as a
+/// trusted CA and as a user's certificate.
+#[tokio::test]
+#[ignore]
+async fn generated_certificates_are_accepted() {
+    use vpnsmgr::certgen::{Request, generate};
+    let c = connect().await;
+    let hub = "LIVECERT";
+    let _ = call(&c, "DeleteHub", &json!({"HubName_str": hub})).await;
+    call(
+        &c,
+        "CreateHub",
+        &json!({"HubName_str": hub, "Online_bool": true}),
+    )
+    .await
+    .unwrap();
+    let b64 = |d: &[u8]| {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.encode(d)
+    };
+    let ca = generate(&Request {
+        common_name: "Live CA".into(),
+        days: 30,
+        bits: 2048,
+        ..Default::default()
+    })
+    .unwrap();
+    let user = generate(&Request {
+        common_name: "carol".into(),
+        days: 30,
+        bits: 2048,
+        issuer: Some((ca.cert_pem().into_bytes(), ca.key_pem().into_bytes())),
+        ..Default::default()
+    })
+    .unwrap();
+    call(
+        &c,
+        "AddCa",
+        &json!({"HubName_str": hub, "Cert_bin": b64(&ca.cert_der)}),
+    )
+    .await
+    .unwrap();
+    let cas = call(&c, "EnumCa", &json!({"HubName_str": hub}))
+        .await
+        .unwrap();
+    assert_eq!(rows(&cas, "CAList")[0]["SubjectName_utf"], "Live CA");
+    call(
+        &c,
+        "CreateUser",
+        &json!({"HubName_str": hub, "Name_str": "carol", "AuthType_u32": 2,
+        "UserX_bin": b64(&user.cert_der)}),
+    )
+    .await
+    .unwrap();
+    let u = call(
+        &c,
+        "GetUser",
+        &json!({"HubName_str": hub, "Name_str": "carol"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(u["UserX_bin"], b64(&user.cert_der));
+    call(&c, "DeleteHub", &json!({"HubName_str": hub}))
+        .await
+        .unwrap();
+}

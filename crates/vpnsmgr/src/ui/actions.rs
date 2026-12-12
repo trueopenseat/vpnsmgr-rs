@@ -172,17 +172,11 @@ pub fn run(action: &Action, row: &Value, env: &Env, window: &mut Window, cx: &mu
                         return;
                     }
                 };
-                let dir = directories::UserDirs::new()
-                    .and_then(|u| u.download_dir().map(|d| d.to_path_buf()))
-                    .unwrap_or_else(std::env::temp_dir);
-                let rx = cx.update(|cx| cx.prompt_for_new_path(&dir, Some(&name)));
-                let Ok(Ok(Some(path))) = rx.await else { return };
-                let msg = match std::fs::write(&path, &data) {
-                    Ok(()) => (format!("Saved {}", path.display()), ToastKind::Info),
-                    Err(e) => (
-                        format!("Couldn't save {}: {e}", path.display()),
-                        ToastKind::Error,
-                    ),
+                let dir = super::files::downloads_dir();
+                let msg = match super::files::save(cx, &dir, &name, &data).await {
+                    Ok(None) => return,
+                    Ok(Some(path)) => (format!("Saved {}", path.display()), ToastKind::Info),
+                    Err(e) => (e, ToastKind::Error),
                 };
                 cx.update(|cx| toast(&env.host, msg.0, msg.1, cx));
             })

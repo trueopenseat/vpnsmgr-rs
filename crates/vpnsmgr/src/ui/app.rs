@@ -565,6 +565,10 @@ impl AppView {
                     .child(list),
             )
             .child(
+                tool_button("new-cert", "Create certificate…", true)
+                    .on_click(cx.listener(|app, _, w, cx| super::certgen::open(&app.host, w, cx))),
+            )
+            .child(
                 h_flex()
                     .gap_1()
                     .child(tool_button("edit-server", "Edit…", sel.is_some()).on_click(
