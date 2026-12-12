@@ -290,4 +290,3 @@ async fn restart_waits_for_the_restarted_server() {
     // The server answers normal calls again.
     call(&c, "GetServerInfo", &json!({})).await.unwrap();
 }
-
