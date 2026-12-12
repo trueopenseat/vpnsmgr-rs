@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=SoftEther VPN Server Manager
+Comment=Manage SoftEther VPN Server and Bridge
+Exec=vpnsmgr
+Icon=org.trueopenseat.vpnsmgr
+Terminal=false
+Categories=Network;System;
+StartupWMClass=org.trueopenseat.vpnsmgr

@@ -4,8 +4,10 @@ use super::form::FormView;
 use super::{ButtonKind, DetailsBlock, Modal, ModalButton, ModalHost, ToastKind, confirm, toast};
 use crate::ops;
 use crate::spec::{Action, Ctx, Field, Target};
+use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::table::{DataTable, TableState};
 use gpui_kit::*;
-use serde_json::Value;
+use serde_json::{Value, json};
 use softether_api::Client;
 use std::rc::Rc;
 
@@ -32,7 +34,7 @@ pub fn run(action: &Action, row: &Value, env: &Env, window: &mut Window, cx: &mu
             ..
         } => {
             let base = base(&env.ctx, row);
-            open_form(
+            open_form_with(
                 env,
                 form.title,
                 form.fields.clone(),
@@ -40,6 +42,7 @@ pub fn run(action: &Action, row: &Value, env: &Env, window: &mut Window, cx: &mu
                 false,
                 method,
                 &format!("{label}: done"),
+                form.prepare,
                 window,
                 cx,
             );
@@ -183,6 +186,99 @@ pub fn run(action: &Action, row: &Value, env: &Env, window: &mut Window, cx: &mu
             .detach();
         }
         Action::Open { target, .. } => (env.on_open)(*target, row, window, cx),
+        Action::Export {
+            method,
+            params,
+            form,
+            build,
+            label,
+            ..
+        } => {
+            let params = params(&env.ctx, row);
+            let (method, build, label) = (*method, *build, *label);
+            match form {
+                None => export(env, method, params, json!({}), build, label, cx),
+                Some(form) => {
+                    let view = cx
+                        .new(|cx| FormView::new(form.fields.clone(), json!({}), false, window, cx));
+                    let (h_cancel, h_ok, env_ok, view_ok) = (
+                        env.host.clone(),
+                        env.host.clone(),
+                        env.clone(),
+                        view.clone(),
+                    );
+                    env.host.update(cx, |m, cx| {
+                        m.open(
+                            Modal {
+                                title: form.title.into(),
+                                content: view.into(),
+                                buttons: vec![
+                                    ModalButton {
+                                        label: "Cancel".into(),
+                                        kind: ButtonKind::Plain,
+                                        on_click: Rc::new(move |_, cx| {
+                                            h_cancel.update(cx, |m, cx| m.close(cx))
+                                        }),
+                                    },
+                                    ModalButton {
+                                        label: "Save…".into(),
+                                        kind: ButtonKind::Primary,
+                                        on_click: Rc::new(move |_, cx| {
+                                            let Some(values) =
+                                                view_ok.update(cx, |f, cx| f.submit(cx))
+                                            else {
+                                                return;
+                                            };
+                                            h_ok.update(cx, |m, cx| m.close(cx));
+                                            export(
+                                                &env_ok,
+                                                method,
+                                                params.clone(),
+                                                values,
+                                                build,
+                                                label,
+                                                cx,
+                                            );
+                                        }),
+                                    },
+                                ],
+                                width: px(560.),
+                                error: None,
+                                busy: false,
+                            },
+                            cx,
+                        )
+                    });
+                }
+            }
+        }
+        Action::Related {
+            method,
+            params,
+            rows,
+            columns,
+            keep,
+            title,
+            ..
+        } => {
+            let env = env.clone();
+            let (method, rows_key, columns, keep) = (*method, *rows, *columns, *keep);
+            let params = params(&env.ctx, row);
+            let selected = row.clone();
+            let title = title(row);
+            let window_handle = window.window_handle();
+            cx.spawn(async move |cx| {
+                let r = ops::call(&env.client, method, &params).await;
+                let _ = cx.update_window(window_handle, |_, window, cx| match r {
+                    Ok(v) => {
+                        let rows = crate::spec::related_rows(&v, rows_key, &selected, keep);
+                        show_table(&env.host, &title, columns(), rows, window, cx);
+                    }
+                    Err(e) => toast(&env.host, e, ToastKind::Error, cx),
+                });
+            })
+            .detach();
+        }
     }
 }
 
@@ -201,6 +297,114 @@ pub fn call_then_refresh(env: &Env, method: &'static str, params: Value, done: &
         });
     })
     .detach();
+}
+
+/// Calls `method`, builds files from the result and saves each.
+fn export(
+    env: &Env,
+    method: &'static str,
+    params: Value,
+    values: Value,
+    build: crate::spec::ExportFn,
+    label: &str,
+    cx: &mut App,
+) {
+    let env = env.clone();
+    let label = label.trim_end_matches('…').to_string();
+    cx.spawn(async move |cx| {
+        let files = match ops::call(&env.client, method, &params).await {
+            Ok(r) => {
+                let task = cx
+                    .background_executor()
+                    .spawn(async move { build(&r, &values) });
+                task.await
+            }
+            Err(e) => Err(e),
+        };
+        let files = match files {
+            Ok(f) => f,
+            Err(e) => {
+                cx.update(|cx| toast(&env.host, format!("{label}: {e}"), ToastKind::Error, cx));
+                return;
+            }
+        };
+        let dir = super::files::downloads_dir();
+        for (name, data) in files {
+            let msg = match super::files::save(cx, &dir, &name, &data).await {
+                Ok(None) => return,
+                Ok(Some(p)) => (format!("Saved {}", p.display()), ToastKind::Info),
+                Err(e) => (e, ToastKind::Error),
+            };
+            cx.update(|cx| toast(&env.host, msg.0, msg.1, cx));
+        }
+    })
+    .detach();
+}
+
+/// A read-only table in a dialog.
+pub fn show_table(
+    host: &Entity<ModalHost>,
+    title: &str,
+    columns: Vec<crate::spec::Column>,
+    rows: Vec<Value>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let content = cx
+        .new(|cx| TableBlock::new(columns, rows, window, cx))
+        .into();
+    let h = host.clone();
+    host.update(cx, |m, cx| {
+        m.open(
+            Modal {
+                title: title.to_string().into(),
+                content,
+                buttons: vec![ModalButton {
+                    label: "Close".into(),
+                    kind: ButtonKind::Primary,
+                    on_click: Rc::new(move |_, cx| h.update(cx, |m, cx| m.close(cx))),
+                }],
+                width: px(860.),
+                error: None,
+                busy: false,
+            },
+            cx,
+        )
+    });
+}
+
+struct TableBlock {
+    table: Entity<TableState<super::table::Rows>>,
+    empty: bool,
+}
+
+impl TableBlock {
+    fn new(
+        columns: Vec<crate::spec::Column>,
+        rows: Vec<Value>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let empty = rows.is_empty();
+        let table = cx.new(|cx| TableState::new(super::table::Rows { columns, rows }, window, cx));
+        TableBlock { table, empty }
+    }
+}
+
+impl Render for TableBlock {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.empty {
+            return div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child("Nothing to show.")
+                .into_any_element();
+        }
+        div()
+            .h(px(360.))
+            .child(DataTable::new(&self.table).stripe(true).bordered(true))
+            .into_any_element()
+    }
 }
 
 pub fn show_details(
@@ -244,6 +448,25 @@ pub fn open_form(
     window: &mut Window,
     cx: &mut App,
 ) {
+    open_form_with(
+        env, title, fields, base, editing, method, done, None, window, cx,
+    )
+}
+
+/// `open_form`, turning the values into the request with `prepare` first.
+#[allow(clippy::too_many_arguments)]
+pub fn open_form_with(
+    env: &Env,
+    title: &str,
+    fields: Vec<Field>,
+    base: Value,
+    editing: bool,
+    method: &'static str,
+    done: &str,
+    prepare: Option<crate::spec::PrepareFn>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let form = cx.new(|cx| FormView::new(fields, base, editing, window, cx));
     let host = env.host.clone();
     let (h_cancel, env_ok, form_ok) = (host.clone(), env.clone(), form.clone());
@@ -266,7 +489,7 @@ pub fn open_form(
                             let Some(value) = form_ok.update(cx, |f, cx| f.submit(cx)) else {
                                 return;
                             };
-                            submit(&env_ok, method, value, done.clone(), cx);
+                            submit(&env_ok, method, value, prepare, done.clone(), cx);
                         }),
                     },
                 ],
@@ -279,11 +502,27 @@ pub fn open_form(
     });
 }
 
-fn submit(env: &Env, method: &'static str, value: Value, done: String, cx: &mut App) {
+fn submit(
+    env: &Env,
+    method: &'static str,
+    value: Value,
+    prepare: Option<crate::spec::PrepareFn>,
+    done: String,
+    cx: &mut App,
+) {
     let env = env.clone();
     env.host.update(cx, |m, cx| m.set_busy(true, cx));
+    let prepared = cx.background_executor().spawn(async move {
+        match prepare {
+            Some(f) => f(&value),
+            None => Ok(value),
+        }
+    });
     cx.spawn(async move |cx| {
-        let r = ops::call(&env.client, method, &value).await;
+        let r = match prepared.await {
+            Ok(value) => ops::call(&env.client, method, &value).await,
+            Err(e) => Err(e),
+        };
         cx.update(|cx| match r {
             Ok(_) => {
                 env.host.update(cx, |m, cx| m.close(cx));

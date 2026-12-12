@@ -570,6 +570,10 @@ pub struct Form {
     /// Values for keys the server left out (e.g. the default security
     /// policy for a user that has none yet).
     pub defaults: Option<fn() -> Value>,
+    /// Turns the submitted values into the request, off the UI thread (for
+    /// reading certificate files or generating keys). Its fields need not be
+    /// API keys.
+    pub prepare: Option<PrepareFn>,
 }
 
 impl Form {
@@ -653,6 +657,47 @@ pub enum Action {
         label: &'static str,
         target: Target,
     },
+    /// Optionally asks with `form`, calls `method`, and saves the files that
+    /// `build(result, form values)` makes from the result.
+    Export {
+        label: &'static str,
+        method: &'static str,
+        params: ParamsFn,
+        needs_row: bool,
+        form: Option<Form>,
+        build: ExportFn,
+    },
+    /// Shows the rows of another list that belong to the selected row, e.g.
+    /// one session's MAC addresses or one group's members.
+    Related {
+        label: &'static str,
+        method: &'static str,
+        params: ParamsFn,
+        rows: &'static str,
+        columns: fn() -> Vec<Column>,
+        /// `keep(selected, candidate)`.
+        keep: fn(&Value, &Value) -> bool,
+        title: fn(&Value) -> String,
+    },
+}
+
+/// Turns submitted form values into a request.
+pub type PrepareFn = fn(&Value) -> Result<Value, String>;
+
+/// Files to save, as (suggested name, contents).
+pub type ExportFn = fn(&Value, &Value) -> Result<Vec<(String, Vec<u8>)>, String>;
+
+/// The rows `key` of `result` that `keep` says belong to `selected`.
+pub fn related_rows(
+    result: &Value,
+    key: &str,
+    selected: &Value,
+    keep: fn(&Value, &Value) -> bool,
+) -> Vec<Value> {
+    crate::ops::rows(result, key)
+        .into_iter()
+        .filter(|r| keep(selected, r))
+        .collect()
 }
 
 impl Action {
@@ -664,7 +709,9 @@ impl Action {
             | Action::Call { label, .. }
             | Action::Details { label, .. }
             | Action::SaveFile { label, .. }
-            | Action::Open { label, .. } => label,
+            | Action::Open { label, .. }
+            | Action::Related { label, .. }
+            | Action::Export { label, .. } => label,
         }
     }
     pub fn needs_row(&self) -> bool {
@@ -672,8 +719,12 @@ impl Action {
             Action::Form { needs_row, .. }
             | Action::Call { needs_row, .. }
             | Action::Details { needs_row, .. }
-            | Action::SaveFile { needs_row, .. } => *needs_row,
-            Action::Edit { .. } | Action::Delete { .. } | Action::Open { .. } => true,
+            | Action::SaveFile { needs_row, .. }
+            | Action::Export { needs_row, .. } => *needs_row,
+            Action::Edit { .. }
+            | Action::Delete { .. }
+            | Action::Open { .. }
+            | Action::Related { .. } => true,
         }
     }
     /// The RPC methods this action calls.
@@ -683,7 +734,9 @@ impl Action {
             | Action::Delete { method, .. }
             | Action::Call { method, .. }
             | Action::Details { method, .. }
-            | Action::SaveFile { method, .. } => vec![method],
+            | Action::SaveFile { method, .. }
+            | Action::Related { method, .. }
+            | Action::Export { method, .. } => vec![method],
             Action::Edit { get, set, .. } => vec![get, set],
             Action::Open { .. } => vec![],
         }
@@ -702,6 +755,8 @@ pub struct ListPage {
     pub actions: Vec<Action>,
     /// Refresh automatically while visible.
     pub live: bool,
+    /// Rows to show; `None` shows all.
+    pub keep: Option<fn(&Ctx, &Value) -> bool>,
 }
 
 /// A settings screen: one object read with `get` and written with `set`

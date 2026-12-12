@@ -28,4 +28,4 @@ jobs:
       - name: Live easy setup test
         env:
           VPNSMGR_LIVE_PASSWORD: livepw
-        run: cargo test -p vpnsmgr --test live_setup -- --ignored --nocapture
+        run: cargo test -p vpnsmgr --test live_setup -- --ignored --nocapture --test-threads=1

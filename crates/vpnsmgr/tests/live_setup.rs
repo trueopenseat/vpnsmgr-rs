@@ -163,3 +163,65 @@ async fn generated_certificates_are_accepted() {
         .await
         .unwrap();
 }
+
+/// Import with a chain and from PKCS#12, as the Encryption page does, then
+/// put the original certificate back.
+#[tokio::test]
+#[ignore]
+async fn server_certificate_import_and_export() {
+    use base64::Engine;
+    use vpnsmgr::certgen::{Request, generate};
+    use vpnsmgr::pages::prepare_key_pair;
+    let b64 = |d: &[u8]| base64::engine::general_purpose::STANDARD.encode(d);
+    let c = connect().await;
+    let original = call(&c, "GetServerCert", &json!({})).await.unwrap();
+
+    let ca = generate(&Request {
+        common_name: "Import CA".into(),
+        days: 30,
+        bits: 2048,
+        ..Default::default()
+    })
+    .unwrap();
+    let leaf = generate(&Request {
+        common_name: "import.example".into(),
+        days: 30,
+        bits: 2048,
+        issuer: Some((ca.cert_der.clone(), ca.key_pkcs8_der.clone())),
+        ..Default::default()
+    })
+    .unwrap();
+    let chain = format!("{}{}", leaf.cert_pem(), ca.cert_pem());
+    let req = prepare_key_pair(&json!({"file": b64(chain.as_bytes()), "key": b64(leaf.key_pem().as_bytes()), "password": ""})).unwrap();
+    assert_eq!(req["Chain_bin"].as_array().unwrap().len(), 1);
+    let r = call(&c, "SetServerCert", &req).await;
+
+    // The server now presents the new certificate: reconnect to it.
+    let c2 = connect().await;
+    let restore = |c: Client| {
+        let original = original.clone();
+        async move {
+            call(
+                &c,
+                "SetServerCert",
+                &json!({"Cert_bin": original["Cert_bin"], "Key_bin": original["Key_bin"]}),
+            )
+            .await
+            .unwrap();
+        }
+    };
+    if let Err(e) = r {
+        restore(c2).await;
+        panic!("SetServerCert with chain: {e}");
+    }
+    let now = call(&c2, "GetServerCert", &json!({})).await.unwrap();
+    let same = now["Cert_bin"] == json!(b64(&leaf.cert_der));
+
+    let p12 = leaf.pkcs12("pw", "x").unwrap();
+    let req = prepare_key_pair(&json!({"file": b64(&p12), "key": "", "password": "pw"})).unwrap();
+    let r2 = call(&c2, "SetServerCert", &req).await;
+    let c3 = connect().await;
+    restore(c3).await;
+    assert!(same, "server certificate is not the imported one");
+    r2.unwrap();
+}

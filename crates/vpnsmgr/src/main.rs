@@ -30,6 +30,7 @@ fn main() {
                     cx,
                 ))),
                 window_min_size: Some(size(px(480.), px(360.))),
+                app_id: Some("org.trueopenseat.vpnsmgr".into()),
                 ..Default::default()
             };
             gpui_kit::open_window(options, cx, move |_, cx| {

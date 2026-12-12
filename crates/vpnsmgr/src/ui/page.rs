@@ -137,7 +137,10 @@ impl PageView {
         if let Ok(v) = &r {
             match &self.page {
                 Page::List(p) => {
-                    let rows = ops::rows(v, p.rows);
+                    let mut rows = ops::rows(v, p.rows);
+                    if let Some(keep) = p.keep {
+                        rows.retain(|r| keep(&self.env.ctx, r));
+                    }
                     self.set_rows(rows, cx);
                 }
                 Page::Array(p) => {
@@ -550,7 +553,7 @@ impl Render for PageView {
             }
             Page::Settings(p) => {
                 let can_save = p.set.is_some() && self.form.is_some();
-                let mut save = h_flex().gap_2();
+                let mut save = h_flex().gap_2().items_start();
                 if can_save {
                     save = save.child(
                         Button::new("save")

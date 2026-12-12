@@ -26,7 +26,12 @@ pub const CLIENT_AUTH: &[(u32, &str)] = &[
     (2, "Password"),
     (3, "Client certificate"),
 ];
-pub const PROXY: &[(u32, &str)] = &[(0, "Direct TCP/IP"), (1, "HTTP proxy"), (2, "SOCKS proxy")];
+pub const PROXY: &[(u32, &str)] = &[
+    (0, "Direct TCP/IP"),
+    (1, "HTTP proxy"),
+    (2, "SOCKS4 proxy"),
+    (3, "SOCKS5 proxy"),
+];
 pub const CONNECTION_TYPES: &[(u32, &str)] = &[
     (0, "VPN client"),
     (1, "Initializing"),
@@ -92,6 +97,7 @@ fn form(title: &'static str, fields: Vec<Field>) -> Form {
         title,
         fields,
         defaults: None,
+        prepare: None,
     }
 }
 
@@ -121,6 +127,7 @@ fn list(title: &'static str, method: &'static str, p: ParamsFn, rows: &'static s
         columns: vec![],
         actions: vec![],
         live: false,
+        keep: None,
     }
 }
 
@@ -832,6 +839,21 @@ pub fn log_files() -> ListPage {
     p
 }
 
+/// Log files of one hub: its packet and security logs.
+pub fn hub_log_files() -> ListPage {
+    let mut p = log_files();
+    p.keep = Some(|ctx, r| log_file_of_hub(&get_str(r, "FilePath_str"), ctx.hub()));
+    p
+}
+
+/// Whether a log file path is in `hub`'s packet_log or security_log folder.
+pub fn log_file_of_hub(path: &str, hub: &str) -> bool {
+    let parts: Vec<&str> = path.split(['/', '\\']).collect();
+    parts
+        .windows(2)
+        .any(|w| matches!(w[0], "packet_log" | "security_log") && w[1].eq_ignore_ascii_case(hub))
+}
+
 pub fn capabilities() -> ListPage {
     let mut p = list("Server capabilities", "GetCaps", none(), "CapsList");
     p.columns = vec![
@@ -929,17 +951,61 @@ pub fn encryption() -> SettingsPage {
             file_name: Rc::new(|_| "server.key".into()),
             chunked: false,
         },
+        Action::Export {
+            label: "Export as PKCS#12…",
+            method: "GetServerCert",
+            params: none(),
+            needs_row: false,
+            form: Some(form(
+                "Export server certificate as PKCS#12",
+                vec![
+                    Field::password("password", "Password").required()
+                        .help("Protects the private key in the file."),
+                ],
+            )),
+            build: |r, f| {
+                let g = crate::certgen::Generated {
+                    cert_der: get_bin(r, "Cert_bin"),
+                    key_pkcs8_der: get_bin(r, "Key_bin"),
+                };
+                let der_key = crate::certgen::key_der(&g.key_pkcs8_der)?;
+                let g = crate::certgen::Generated { key_pkcs8_der: der_key, ..g };
+                Ok(vec![("server.p12".into(), g.pkcs12(&get_str(f, "password"), "server")?)])
+            },
+        },
         Action::Form {
             label: "Import certificate…",
             method: "SetServerCert",
-            form: form(
-                "Import server certificate and key",
-                vec![
-                    Field::file("Cert_bin", "Certificate (X.509, PEM or DER)").required(),
-                    Field::file("Key_bin", "Private key (PEM or DER)").required(),
-                ],
-            ),
+            form: Form {
+                prepare: Some(prepare_key_pair),
+                ..form(
+                    "Import server certificate and key",
+                    vec![
+                        Field::file("file", "Certificate or PKCS#12 file")
+                            .required()
+                            .help("X.509 in PEM or DER; a PEM file may hold the whole chain (e.g. fullchain.pem)."),
+                        Field::file("key", "Private key")
+                            .help("Not needed for PKCS#12, or when the key is in the certificate's PEM file."),
+                        Field::password("password", "Password")
+                            .help("For a PKCS#12 file or an encrypted key."),
+                    ],
+                )
+            },
             base: none(),
+            needs_row: false,
+        },
+        Action::Form {
+            label: "Create new certificate…",
+            method: "SetServerCert",
+            form: Form {
+                prepare: Some(|v| {
+                    let g = crate::certgen::generate(&crate::certgen::request(v)?)?;
+                    Ok(json!({"Cert_bin": b64_of(&g.cert_der), "Key_bin": b64_of(&g.key_pkcs8_der)}))
+                }),
+                defaults: Some(crate::certgen::defaults),
+                ..form("Create and use a new server certificate", crate::certgen::request_fields())
+            },
+            base: params(|_, _| crate::certgen::defaults()),
             needs_row: false,
         },
         Action::Form {
@@ -1143,16 +1209,51 @@ pub fn config_file() -> SettingsPage {
         Field::read_only("FileName_str", "File"),
         Field::text_bin("FileData_bin", "Contents"),
     ];
-    p.actions = vec![Action::SaveFile {
-        label: "Save to file…",
-        method: "GetConfig",
-        params: none(),
-        needs_row: false,
-        bin_key: "FileData_bin",
-        file_name: Rc::new(|_| "vpn_server.config".into()),
-        chunked: false,
-    }];
+    p.actions = vec![
+        Action::SaveFile {
+            label: "Save to file…",
+            method: "GetConfig",
+            params: none(),
+            needs_row: false,
+            bin_key: "FileData_bin",
+            file_name: Rc::new(|_| "vpn_server.config".into()),
+            chunked: false,
+        },
+        Action::Form {
+            label: "Load from file…",
+            method: "SetConfig",
+            form: form(
+                "Load configuration from a file",
+                vec![
+                    Field::file("FileData_bin", "Configuration file")
+                        .required()
+                        .help("Replaces the whole configuration and restarts the server."),
+                ],
+            ),
+            base: none(),
+            needs_row: false,
+        },
+    ];
     p
+}
+
+fn b64_of(b: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(b)
+}
+
+/// Import form values → `SetServerCert` / key pair parameters.
+pub fn prepare_key_pair(v: &Value) -> Result<Value, String> {
+    let k = crate::certgen::load_key_pair(
+        &get_bin(v, "file"),
+        &get_bin(v, "key"),
+        &get_str(v, "password"),
+    )?;
+    let mut out = json!({"Cert_bin": b64_of(&k.cert), "Key_bin": b64_of(&k.key)});
+    if !k.chain.is_empty() {
+        out["Chain_bin"] = json!(k.chain.iter().map(|c| b64_of(c)).collect::<Vec<_>>());
+    }
+    Ok(out)
 }
 
 /// Server-wide commands that are not tied to a page.
@@ -1389,6 +1490,15 @@ pub fn groups() -> ListPage {
             confirm: "Delete this group? Its users stay, without a group.",
         },
     ];
+    p.actions.push(Action::Related {
+        label: "Members",
+        method: "EnumUser",
+        params: hub_only(),
+        rows: "UserList",
+        columns: || users().columns,
+        keep: |group, user| get_str(user, "GroupName_str") == get_str(group, "Name_str"),
+        title: |g| format!("Members of {}", get_str(g, "Name_str")),
+    });
     p
 }
 
@@ -1461,6 +1571,7 @@ pub fn sessions() -> ListPage {
             confirm: "Disconnect this session?",
         },
     ];
+    p.actions.extend(session_related());
     p
 }
 
@@ -1478,6 +1589,33 @@ pub fn session_kind(r: &Value) -> &'static str {
     } else {
         "Client"
     }
+}
+
+fn same_session(session: &Value, item: &Value) -> bool {
+    get_str(item, "SessionName_str") == get_str(session, "Name_str")
+}
+
+fn session_related() -> Vec<Action> {
+    vec![
+        Action::Related {
+            label: "MAC addresses",
+            method: "EnumMacTable",
+            params: hub_only(),
+            rows: "MacTable",
+            columns: || mac_table().columns,
+            keep: same_session,
+            title: |r| format!("MAC addresses of {}", get_str(r, "Name_str")),
+        },
+        Action::Related {
+            label: "IP addresses",
+            method: "EnumIpTable",
+            params: hub_only(),
+            rows: "IpTable",
+            columns: || ip_table().columns,
+            keep: same_session,
+            title: |r| format!("IP addresses of {}", get_str(r, "Name_str")),
+        },
+    ]
 }
 
 pub fn mac_table() -> ListPage {
@@ -2411,6 +2549,7 @@ pub fn hub_pages(kind: crate::session::ServerKind, has: HasCap) -> Vec<(&'static
         Page::List(cascades()),
     );
     add(true, None, "Log settings", Page::Settings(hub_log()));
+    add(true, None, "Log files", Page::List(hub_log_files()));
     add(
         show(P::Users),
         Some("b_support_radius"),
@@ -2550,12 +2689,19 @@ mod tests {
                 base,
                 ..
             } => {
-                check_keys(
-                    &what,
-                    param_type(m),
-                    form.fields.iter().map(|f| f.key.to_string()),
-                );
-                check_keys(&what, param_type(m), keys_of(&base(&ctx(), row)));
+                if form.prepare.is_none() {
+                    check_keys(
+                        &what,
+                        param_type(m),
+                        form.fields.iter().map(|f| f.key.to_string()),
+                    );
+                    check_keys(&what, param_type(m), keys_of(&base(&ctx(), row)));
+                }
+            }
+            Action::Export {
+                method: m, params, ..
+            } => {
+                check_keys(&what, param_type(m), keys_of(&params(&ctx(), row)));
             }
             Action::Edit {
                 get,
@@ -2595,6 +2741,24 @@ mod tests {
                 assert_eq!(f.ty, "Bin", "{what}");
             }
             Action::Open { .. } => {}
+            Action::Related {
+                method: m,
+                params,
+                rows,
+                columns,
+                keep,
+                title,
+                ..
+            } => {
+                check_keys(&what, param_type(m), keys_of(&params(&ctx(), row)));
+                let ms = method(m);
+                let item = item_type(type_of(ms.result), rows);
+                for c in columns() {
+                    check_keys(&what, item, c.keys.iter().map(|k| k.to_string()));
+                }
+                let _ = keep(row, &sample(item));
+                let _ = title(row);
+            }
         }
     }
 
@@ -2712,6 +2876,31 @@ mod tests {
     /// Full parity: every RPC the server offers is reachable from some screen,
     /// except the two debug calls. `GetServerInfo`, `GetServerStatus` and
     /// `GetAdminMsg` are shown on the dashboard.
+    #[test]
+    fn hub_log_files_are_that_hubs_logs() {
+        assert!(log_file_of_hub("packet_log/VPN/pkt_20261212.log", "vpn"));
+        assert!(log_file_of_hub(
+            "security_log\\VPN\\sec_20261212.log",
+            "VPN"
+        ));
+        assert!(!log_file_of_hub("packet_log/VPN2/pkt_20261212.log", "VPN"));
+        assert!(!log_file_of_hub("server_log/vpn_20261212.log", "VPN"));
+    }
+
+    #[test]
+    fn related_rows_belong_to_the_selection() {
+        let Action::Related { keep, rows, .. } = &session_related()[0] else {
+            panic!()
+        };
+        let r = json!({ *rows: [
+            {"SessionName_str": "SID-A", "VlanId_u32": 1},
+            {"SessionName_str": "SID-B", "VlanId_u32": 2},
+        ]});
+        let got = crate::spec::related_rows(&r, rows, &json!({"Name_str": "SID-B"}), *keep);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0]["VlanId_u32"], 2);
+    }
+
     #[test]
     fn every_rpc_is_covered() {
         let mut used: BTreeSet<&'static str> = BTreeSet::new();

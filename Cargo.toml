@@ -36,3 +36,23 @@ strip = true
 opt-level = 3
 [profile.dev.package.rsa]
 opt-level = 3
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3
+[profile.dev.package.aes]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3
+[profile.dev.package.cbc]
+opt-level = 3
+[profile.dev.package.des]
+opt-level = 3
+[profile.dev.package.rc2]
+opt-level = 3
+[profile.dev.package.sha1]
+opt-level = 3

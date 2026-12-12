@@ -180,6 +180,124 @@ pub fn generate(req: &Request) -> Result<Generated, String> {
     })
 }
 
+/// A certificate, its private key and any intermediate CA certificates, as
+/// `SetServerCert` takes them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeyPairFiles {
+    pub cert: Vec<u8>,
+    pub key: Vec<u8>,
+    pub chain: Vec<Vec<u8>>,
+}
+
+/// All PEM blocks labelled `tag`, decoded.
+fn pem_blocks(text: &str, tag: &str) -> Vec<Vec<u8>> {
+    use base64::Engine;
+    let (begin, end) = (
+        format!("-----BEGIN {tag}-----"),
+        format!("-----END {tag}-----"),
+    );
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(a) = rest.find(&begin) {
+        let Some(b) = rest[a..].find(&end) else { break };
+        let body: String = rest[a + begin.len()..a + b].split_whitespace().collect();
+        if let Ok(d) = base64::engine::general_purpose::STANDARD.decode(body) {
+            out.push(d);
+        }
+        rest = &rest[a + b + end.len()..];
+    }
+    out
+}
+
+/// The private key in `bytes`, decrypted with `password` when it is an
+/// encrypted PKCS#8 key; other PEM or DER keys are passed on for the server
+/// to read.
+fn load_key(bytes: &[u8], password: &str) -> Result<Vec<u8>, String> {
+    let text = std::str::from_utf8(bytes).unwrap_or("");
+    if let Some(enc) = pem_blocks(text, "ENCRYPTED PRIVATE KEY").into_iter().next() {
+        let info = pkcs8::EncryptedPrivateKeyInfo::try_from(enc.as_slice())
+            .map_err(|_| "The private key could not be read.".to_string())?;
+        let doc = info
+            .decrypt(password)
+            .map_err(|_| "Wrong password for the private key.".to_string())?;
+        return Ok(doc.as_bytes().to_vec());
+    }
+    if text.contains("Proc-Type: 4,ENCRYPTED") {
+        return Err(
+            "This key uses old-style PEM encryption. Convert it to PKCS#8 or PKCS#12 first.".into(),
+        );
+    }
+    for tag in ["PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY"] {
+        if text.contains(&format!("-----BEGIN {tag}-----")) {
+            let start = text.find(&format!("-----BEGIN {tag}-----")).unwrap();
+            let end_tag = format!("-----END {tag}-----");
+            let end = text[start..]
+                .find(&end_tag)
+                .map(|e| start + e + end_tag.len());
+            return match end {
+                Some(e) => Ok(format!("{}\n", &text[start..e]).into_bytes()),
+                None => Err("The private key could not be read.".into()),
+            };
+        }
+    }
+    if text.contains("-----BEGIN") {
+        return Err("No private key found in the key file.".into());
+    }
+    Ok(bytes.to_vec())
+}
+
+/// Reads a certificate and key the way the official import does: a PKCS#12
+/// file (with `password`), or a certificate file (PEM, possibly a full chain,
+/// or DER) plus a key file. The key may also sit in the certificate's PEM file.
+pub fn load_key_pair(
+    cert_file: &[u8],
+    key_file: &[u8],
+    password: &str,
+) -> Result<KeyPairFiles, String> {
+    if cert_file.is_empty() {
+        return Err("Choose a certificate or PKCS#12 file.".into());
+    }
+    let is_pem = std::str::from_utf8(cert_file).is_ok_and(|t| t.contains("-----BEGIN"));
+    if !is_pem && x509_parser::parse_x509_certificate(cert_file).is_err() {
+        let store = p12_keystore::KeyStore::from_pkcs12(cert_file, password).map_err(|_| {
+            "The file is neither a certificate nor a PKCS#12 file, or the password is wrong."
+                .to_string()
+        })?;
+        let (_, kc) = store
+            .private_key_chain()
+            .ok_or("The PKCS#12 file holds no private key.")?;
+        let mut certs = kc.chain().iter().map(|c| c.as_der().to_vec());
+        let cert = certs
+            .next()
+            .ok_or("The PKCS#12 file holds no certificate.")?;
+        return Ok(KeyPairFiles {
+            cert,
+            key: kc.key().to_vec(),
+            chain: certs.collect(),
+        });
+    }
+    let (cert, chain) = if is_pem {
+        let text = std::str::from_utf8(cert_file).unwrap();
+        let mut certs = pem_blocks(text, "CERTIFICATE").into_iter();
+        let cert = certs.next().ok_or("No certificate found in the file.")?;
+        (cert, certs.collect())
+    } else {
+        (cert_file.to_vec(), vec![])
+    };
+    if x509_parser::parse_x509_certificate(&cert).is_err() {
+        return Err("The certificate could not be read.".into());
+    }
+    let key = if key_file.is_empty() {
+        if !is_pem {
+            return Err("Choose the private key file.".into());
+        }
+        load_key(cert_file, password).map_err(|_| "Choose the private key file.".to_string())?
+    } else {
+        load_key(key_file, password)?
+    };
+    Ok(KeyPairFiles { cert, key, chain })
+}
+
 /// Output formats of the dialog.
 pub const FORMATS: &[(u32, &str)] = &[
     (0, "X.509 certificate and private key (two PEM files)"),
@@ -219,6 +337,28 @@ pub fn defaults() -> serde_json::Value {
         "days": 3650, "bits": 2048, "signer": 0, "ca_cert": "", "ca_key": "",
         "format": 0, "p12_password": "",
     })
+}
+
+/// The dialog's fields without the "save as" part, for forms that use the
+/// result directly.
+pub fn request_fields() -> Vec<crate::spec::Field> {
+    fields()
+        .into_iter()
+        .take_while(|f| f.label != "Save as")
+        .collect()
+}
+
+/// A private key (PEM or DER, PKCS#8 or PKCS#1 RSA) as PKCS#8 DER.
+pub fn key_der(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let bad = || "The private key could not be read.".to_string();
+    if let Some(der) = der_of(bytes, &["PRIVATE KEY"])
+        && pkcs8::PrivateKeyInfo::try_from(der.as_slice()).is_ok()
+    {
+        return Ok(der);
+    }
+    let der = der_of(bytes, &["RSA PRIVATE KEY"]).ok_or_else(bad)?;
+    let key = rsa::RsaPrivateKey::from_pkcs1_der(&der).map_err(|_| bad())?;
+    Ok(key.to_pkcs8_der().map_err(|_| bad())?.as_bytes().to_vec())
 }
 
 /// The request a submitted dialog describes.
@@ -341,6 +481,58 @@ mod tests {
         assert_eq!(chain.chain()[0].as_der(), g.cert_der.as_slice());
         assert_eq!(chain.key(), g.key_pkcs8_der.as_slice());
         assert!(p12_keystore::KeyStore::from_pkcs12(&p12, "wrong").is_err());
+    }
+
+    fn kp(g: &Generated) -> KeyPairFiles {
+        KeyPairFiles {
+            cert: g.cert_der.clone(),
+            key: g.key_pkcs8_der.clone(),
+            chain: vec![],
+        }
+    }
+
+    #[test]
+    fn key_pairs_load_from_every_format() {
+        let ca = generate(&req("ca")).unwrap();
+        let mut r = req("leaf");
+        r.issuer = Some((ca.cert_der.clone(), ca.key_pkcs8_der.clone()));
+        let leaf = generate(&r).unwrap();
+
+        // PKCS#12
+        let p12 = leaf.pkcs12("pw", "leaf").unwrap();
+        assert_eq!(load_key_pair(&p12, &[], "pw").unwrap(), kp(&leaf));
+        assert!(load_key_pair(&p12, &[], "bad").is_err());
+
+        // full chain PEM + separate key; DER cert + DER key
+        let full = format!("{}{}", leaf.cert_pem(), ca.cert_pem());
+        let got = load_key_pair(full.as_bytes(), leaf.key_pem().as_bytes(), "").unwrap();
+        assert_eq!(got.cert, leaf.cert_der);
+        assert_eq!(got.chain, vec![ca.cert_der.clone()]);
+        assert_eq!(got.key, leaf.key_pem().into_bytes());
+        let got = load_key_pair(&leaf.cert_der, &leaf.key_pkcs8_der, "").unwrap();
+        assert_eq!(got, kp(&leaf));
+
+        // key inside the certificate's PEM
+        let both = format!("{}{}", leaf.cert_pem(), leaf.key_pem());
+        assert_eq!(
+            load_key_pair(both.as_bytes(), &[], "").unwrap().key,
+            leaf.key_pem().into_bytes()
+        );
+
+        // encrypted PKCS#8
+        let enc = {
+            use rsa::pkcs8::EncodePrivateKey;
+            let k = rsa::RsaPrivateKey::from_pkcs8_der(&leaf.key_pkcs8_der).unwrap();
+            k.to_pkcs8_encrypted_pem(rand::rngs::OsRng, "kp", Default::default())
+                .unwrap()
+                .to_string()
+        };
+        let got = load_key_pair(leaf.cert_pem().as_bytes(), enc.as_bytes(), "kp").unwrap();
+        assert_eq!(got.key, leaf.key_pkcs8_der);
+        assert!(load_key_pair(leaf.cert_pem().as_bytes(), enc.as_bytes(), "x").is_err());
+
+        assert!(load_key_pair(leaf.cert_pem().as_bytes(), &[], "").is_err());
+        assert!(load_key_pair(b"junk", &[], "").is_err());
     }
 
     #[test]

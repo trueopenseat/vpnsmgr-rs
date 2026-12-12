@@ -23,9 +23,10 @@ base64.workspace = true
 x509-parser = { version = "0.17", features = ["verify"] }
 sha2.workspace = true
 rcgen = { version = "0.14.12", features = ["x509-parser"] }
-rsa = "0.9"
+rsa = { version = "0.9", features = ["pem"] }
 p12-keystore = "0.2"
 rand = "0.8"
+pkcs8 = { version = "0.10", features = ["encryption", "pem"] }
 time = "0.3"
 rustls-pki-types = "1"
 
@@ -33,3 +34,6 @@ rustls-pki-types = "1"
 softether-api = { workspace = true, features = ["test-util"] }
 tokio = { workspace = true, features = ["full"] }
 tempfile = "3"
+
+[build-dependencies]
+winresource = "0.1"

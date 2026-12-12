@@ -494,6 +494,44 @@ async fn every_page_loads_and_saves() {
                         Err(e) => Err(e),
                     }
                 }
+                Action::Export {
+                    method,
+                    params,
+                    build,
+                    ..
+                } => match call(&c, method, &params(ctx, &row)).await {
+                    Ok(v) => build(&v, &json!({"password": "pw"})).and_then(|files| {
+                        if files.iter().all(|(_, d)| !d.is_empty()) {
+                            Ok(())
+                        } else {
+                            Err("empty export".into())
+                        }
+                    }),
+                    Err(e) => Err(e),
+                },
+                Action::Related {
+                    method,
+                    params,
+                    rows: key,
+                    columns,
+                    keep,
+                    title,
+                    ..
+                } => match call(&c, method, &params(ctx, &row)).await {
+                    Ok(v) => {
+                        let _ = title(&row);
+                        let shown = spec::related_rows(&v, key, &row, *keep);
+                        for r in &shown {
+                            for col in columns() {
+                                for k in col.keys {
+                                    assert!(!spec::get(r, k).is_null(), "{name}/{label}: {k}");
+                                }
+                            }
+                        }
+                        Ok(())
+                    }
+                    Err(e) => Err(e),
+                },
                 Action::Call { method, params, .. } if in_test_scope => {
                     call(&c, method, &params(ctx, &row)).await.map(|_| ())
                 }
