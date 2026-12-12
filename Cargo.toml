@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/softether-api", "crates/vpnsmgr-core", "crates/vpnsmgr", "crates/vpnsmgr-cli", "tools/codegen"]
+members = ["crates/softether-api", "crates/vpnsmgr-core", "crates/vpnsmgr", "crates/vpnsmgr-cli", "crates/vpnsmgr-mobile", "tools/codegen"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,0 +1,30 @@
+[package]
+name = "vpnsmgr-mobile"
+description = "SoftEther VPN Server Manager screens as data, for the Android app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[dependencies]
+# No keychain or smart cards: Android has neither as the desktop knows them.
+vpnsmgr-core = { path = "../vpnsmgr-core", default-features = false }
+softether-api.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+uuid.workspace = true
+base64.workspace = true
+uniffi = { version = "0.33", features = ["cli"] }
+
+[dev-dependencies]
+softether-api = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["full"] }
+tempfile = "3"
