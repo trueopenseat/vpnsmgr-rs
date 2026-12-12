@@ -115,10 +115,15 @@ impl ServerView {
 
     fn env(&self, cx: &mut Context<Self>) -> Env {
         let ctx = match self.scope() {
-            Scope::Server => Ctx { hub: None },
+            Scope::Server => Ctx::default(),
             Scope::Hub(h) | Scope::L3(h) => Ctx {
                 hub: Some(h.clone()),
+                ..Default::default()
             },
+        };
+        let ctx = Ctx {
+            in_vm: self.session.caps.has("b_is_in_vm"),
+            ..ctx
         };
         let weak = cx.weak_entity();
         let on_open: OpenFn = Rc::new(move |target, row, window, cx| {

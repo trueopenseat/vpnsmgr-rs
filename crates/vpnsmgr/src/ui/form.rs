@@ -94,6 +94,24 @@ impl FormView {
         }
     }
 
+    /// Offers `items` (label, value) as a pick list beside the field `key`.
+    pub fn offer(
+        &mut self,
+        key: &str,
+        items: Vec<(String, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if items.is_empty() {
+            return;
+        }
+        if let Some(i) = self.fields.iter().position(|f| f.key == key)
+            && matches!(self.controls[i], Control::Text(_))
+        {
+            self.set_pick(i, items, window, cx);
+        }
+    }
+
     fn set_pick(
         &mut self,
         i: usize,

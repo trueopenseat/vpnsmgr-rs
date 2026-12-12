@@ -36,7 +36,9 @@ where it lives in this app. Two tests keep this honest:
 | Encryption: cipher, certificate view, export, import, regenerate | **Encryption**: also export as PKCS#12, import of a PKCS#12 file or full chain, and creation of a new certificate with a full subject |
 | Keep-alive | **Keep-alive** |
 | Syslog | **Syslog** |
-| Local bridges (incl. TAP mode) | **Local bridges**, **Network adapters** |
+| Local bridges (incl. TAP mode), with the official warnings (VPN adapter as bridge target, promiscuous mode in a virtual machine, Intel/Broadcom tagged VLAN note) and the "bridging is not supported on this OS" notice | **Local bridges** (hub and adapter from pick lists), **Network adapters** |
+| Tagged VLAN support on network adapters (Windows servers) | **Tagged VLAN**: list adapters, enable or disable VLAN pass-through |
+| License keys and license status (builds that have licenses) | **Licenses**: add, delete, status (shown only when the server reports `b_support_license`) |
 | Layer 3 switches, interfaces, routing table, start/stop | **Layer 3 switches** → open a switch |
 | Clustering configuration and members | **Clustering** (controller pages appear on cluster controllers) |
 | IPsec / L2TP / EtherIP / L2TPv3 | **IPsec / L2TP**, **EtherIP / L2TPv3** |
@@ -48,7 +50,9 @@ where it lives in this app. Two tests keep this honest:
 | Log files list and download | **Log files** (any size, read in blocks) |
 | Configuration file view, save, load and edit | **Configuration file** (save to and load from a file) |
 | Server capabilities | **Capabilities** |
-| Create new certificate tool | Sidebar → **Create certificate…** (self-signed or CA-signed; RSA 1024–4096 bits; PEM pair or PKCS#12) |
+| Create new certificate tool | Sidebar → **Create certificate…** (self-signed or CA-signed; RSA 1024–4096 bits; PEM pair, PKCS#12, or written to a smart card) |
+| Smart Card Manager and smart card selection | Sidebar → **Smart card manager…**: any PKCS#11 module (the official Windows driver list is recognised, plus OpenSC, SoftHSM and others); list, write certificate, write private key, export certificate, delete, change PIN |
+| About, update check and "don't remind me" | Sidebar → **About…**; the same update service and certificate pins as the official manager; a banner after connecting when the server has a newer build |
 
 ## Virtual hub
 
@@ -74,6 +78,13 @@ where it lives in this app. Two tests keep this honest:
 
 ## Left out on purpose
 
-- **Windows-only parts.** Out: Windows service control, starting `vpncmd`,
-  the local VPN client, smart cards (PKCS#11), the UI language switch, the
-  update check, the VLAN and VM bridge helpers.
+- **Installing WinPcap on the local computer.** The official manager offers to
+  install WinPcap when it manages a server on the same Windows machine that
+  needs it for bridging. That installs a third-party driver on the local
+  computer, not through the server, and modern servers no longer need it.
+  The **Local bridges** page says when the server reports that it needs it.
+- **Debug calls.** The server's `Test` and `Crash` methods.
+
+Things that are not in the official manager either: Windows service control,
+starting `vpncmd`, a local VPN client, and a UI language switch (the official
+manager follows the language of the installed build).

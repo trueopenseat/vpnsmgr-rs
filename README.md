@@ -4,7 +4,8 @@ A cross-platform **SoftEther VPN Server Manager** for Windows, Linux and macOS,
 written in Rust with [gpui](https://gpui-kit.com). It manages `vpnserver` and
 `vpnbridge` through the server's built-in JSON-RPC API and covers everything
 the official Windows manager does: every server and virtual hub setting, Easy
-setup, and the certificate tool. [COVERAGE.md](COVERAGE.md) maps the official
+setup, the certificate tool, the smart card manager and the update check.
+[COVERAGE.md](COVERAGE.md) maps the official
 manager's features to screens here.
 
 ![Dashboard](docs/screenshots/dashboard.png)
@@ -46,6 +47,8 @@ Builds for each release are on the
 - Linux runtime libraries, present on every desktop install: the Vulkan
   loader, Wayland or X11, xkbcommon, fontconfig and freetype. File dialogs
   use xdg-desktop-portal. Without it, downloads go to your Downloads folder.
+- For smart cards: the card's PKCS#11 module (on Linux and macOS usually
+  OpenSC's `opensc-pkcs11.so`; on Windows the vendor's driver DLL).
 
 ## Using it
 
@@ -61,6 +64,10 @@ Builds for each release are on the
 3. Passwords you choose to remember go to the system keychain (Windows
    Credential Manager, macOS Keychain, Secret Service on Linux), never into
    the settings file.
+
+After you connect as the server administrator, the app asks the official
+SoftEther update service whether a newer build exists and shows a banner if
+so. Turn this off under **About…**.
 
 Lists refresh while you look at them. Double-click a row for its main action,
 for example opening a virtual hub.

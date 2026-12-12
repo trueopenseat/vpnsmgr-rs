@@ -139,6 +139,8 @@ fn list(title: &'static str, method: &'static str, p: ParamsFn, rows: &'static s
         actions: vec![],
         live: false,
         keep: None,
+        notice: None,
+        description: None,
     }
 }
 
@@ -563,16 +565,22 @@ pub fn local_bridges() -> ListPage {
         Action::Form {
             label: "Create",
             method: "AddLocalBridge",
-            form: form(
-                "Create local bridge",
-                vec![
-                    Field::text("HubNameLB_str", "Virtual hub").required(),
-                    Field::text("DeviceName_str", "Network adapter or new tap device name")
-                        .required()
-                        .help("See the Network adapters list for the names this server has."),
-                    Field::bool("TapMode_bool", "Create a new tap device (Linux)"),
-                ],
-            ),
+            form: Form {
+                confirm: Some(bridge_warnings),
+                ..form(
+                    "Create local bridge",
+                    vec![
+                        Field::text("HubNameLB_str", "Virtual hub")
+                            .required()
+                            .lookup(&[crate::spec::HUBS]),
+                        Field::text("DeviceName_str", "Network adapter or new tap device name")
+                            .required()
+                            .lookup(&[crate::spec::ADAPTERS])
+                            .help("Pick a network adapter, or name a new tap device."),
+                        Field::bool("TapMode_bool", "Create a new tap device (Linux)"),
+                    ],
+                )
+            },
             base: none(),
             needs_row: false,
         },
@@ -591,7 +599,62 @@ pub fn local_bridges() -> ListPage {
             needs_row: false,
         },
     ];
+    p.notice = Some(crate::spec::Notice {
+        method: "GetBridgeSupport",
+        text: bridge_support_notice,
+    });
     p
+}
+
+/// Why local bridges cannot work on this server, if they cannot.
+fn bridge_support_notice(r: &Value) -> Option<String> {
+    if !get_bool(r, "IsBridgeSupportedOs_bool") {
+        Some(
+            "Local bridges are not supported on the operating system this server runs on. \
+             See the VPN Server documentation for the systems that support them."
+                .into(),
+        )
+    } else if get_bool(r, "IsWinPcapNeeded_bool") {
+        Some(
+            "Local bridges on this server need WinPcap, which is not installed on the server \
+             computer. Install it there, then come back to this page."
+                .into(),
+        )
+    } else {
+        None
+    }
+}
+
+/// What the official manager tells you before it creates a local bridge.
+fn bridge_warnings(ctx: &Ctx, v: &Value) -> Option<String> {
+    let dev = get_str(v, "DeviceName_str");
+    let tap = get_bool(v, "TapMode_bool");
+    let mut parts = Vec::new();
+    let lower = dev.to_lowercase();
+    if !tap && ["vpn", "tap", "tun"].iter().any(|p| lower.contains(p)) {
+        parts.push(format!(
+            "You are bridging to \"{dev}\", which looks like a virtual network adapter. \
+             A local bridge normally connects a virtual hub to a physical network adapter."
+        ));
+    }
+    if ctx.in_vm {
+        parts.push(
+            "The server seems to run in a virtual machine (such as VMware or Hyper-V). \
+             Many virtual machines block Promiscuous Mode (MAC address spoofing) on their \
+             network adapters by default; allow it in the virtual machine's settings, or \
+             the bridge will not work well."
+                .into(),
+        );
+    }
+    if !tap {
+        parts.push(
+            "Right after bridging to a physical network adapter, some adapters (known for \
+             Intel and Broadcom) cannot talk TCP/IP to computers on the virtual network. \
+             If that happens, restart the computer the server runs on."
+                .into(),
+        );
+    }
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
 pub fn ethernet_devices() -> ListPage {
@@ -864,6 +927,126 @@ pub fn log_file_of_hub(path: &str, hub: &str) -> bool {
     parts
         .windows(2)
         .any(|w| matches!(w[0], "packet_log" | "security_log") && w[1].eq_ignore_ascii_case(hub))
+}
+
+/// Windows servers: network adapters that pass VLAN-tagged frames to local
+/// bridges once their driver is told to.
+pub fn tagged_vlan() -> ListPage {
+    let mut p = list("Tagged VLAN", "EnumEthVLan", none(), "Devices");
+    p.keep = Some(|_, r| get_bool(r, "Support_bool"));
+    p.description = Some(
+        "Windows servers only: lets local bridges carry VLAN-tagged frames through the \
+         network adapters listed here. Other servers answer that this is not supported.",
+    );
+    p.columns = vec![
+        Column::str("Network adapter", "DeviceName_str", 260.),
+        Column::str("Type", "DriverType_str", 110.),
+        Column::str("Driver", "DriverName_str", 150.),
+        Column::yes_no(
+            "Tagged VLAN",
+            "Enabled_bool",
+            "Passed through",
+            "Removed",
+            130.,
+        ),
+        Column::str("GUID", "Guid_str", 260.),
+        Column::str("Device instance ID", "DeviceInstanceId_str", 260.),
+    ];
+    let set = |on: bool| {
+        if on {
+            params(|_, r| json!({"StrValue_str": get(r, "DeviceName_str"), "IntValue_u32": 1}))
+        } else {
+            params(|_, r| json!({"StrValue_str": get(r, "DeviceName_str"), "IntValue_u32": 0}))
+        }
+    };
+    p.actions = vec![
+        Action::Call {
+            label: "Enable",
+            method: "SetEnableEthVLan",
+            params: set(true),
+            needs_row: true,
+            confirm: Some(
+                "Pass VLAN tags through this adapter? The server's operating system \
+                 may need a restart, and the adapter's connections drop briefly.",
+            ),
+        },
+        Action::Call {
+            label: "Disable",
+            method: "SetEnableEthVLan",
+            params: set(false),
+            needs_row: true,
+            confirm: Some(
+                "Stop passing VLAN tags through this adapter? The server's operating \
+                 system may need a restart.",
+            ),
+        },
+    ];
+    p
+}
+
+const LICENSE_STATUS: &[(u32, &str)] = &[
+    (0, "Valid"),
+    (1, "Expired"),
+    (2, "System ID mismatch"),
+    (3, "Duplicate"),
+    (4, "Needs another license"),
+    (5, "Conflicts with another license"),
+    (6, "Not used by this edition"),
+    (7, "CPU type mismatch"),
+];
+
+/// License keys, on servers that use them (`b_support_license`).
+pub fn licenses() -> ListPage {
+    let mut p = list("Licenses", "EnumLicenseKey", none(), "LicenseKeyList");
+    p.columns = vec![
+        Column::num("No.", "Id_u32", 50.),
+        Column::str("License key", "LicenseKey_str", 260.),
+        Column::str("License", "LicenseName_str", 200.),
+        Column::new("Status", 160., vec!["Status_u32"], |r| {
+            let s = get_u64(r, "Status_u32") as u32;
+            LICENSE_STATUS
+                .iter()
+                .find(|o| o.0 == s)
+                .map_or(format!("Unknown ({s})"), |o| o.1.to_string())
+        }),
+        Column::new("Expires", 150., vec!["Expires_dt"], |r| {
+            let d = get_str(r, "Expires_dt");
+            if d.is_empty() || d.starts_with("1970-01-01") {
+                "No expiration".into()
+            } else {
+                crate::format::dt(&softether_api::Dt(d))
+            }
+        }),
+        Column::str("License ID", "LicenseId_str", 160.),
+        Column::num("Product ID", "ProductId_u32", 90.),
+        Column::num("System ID", "SystemId_u64", 150.),
+        Column::num("Serial ID", "SerialId_u32", 90.),
+    ];
+    p.actions = vec![
+        Action::Form {
+            label: "Add license key",
+            method: "AddLicenseKey",
+            form: form(
+                "Add a license key",
+                vec![Field::text("StrValue_str", "License key").required()],
+            ),
+            base: none(),
+            needs_row: false,
+        },
+        Action::Delete {
+            label: "Delete",
+            method: "DelLicenseKey",
+            key: params(|_, r| json!({"IntValue_u32": get(r, "Id_u32")})),
+            confirm: "Delete this license key from the server?",
+        },
+        Action::Details {
+            label: "License status",
+            method: "GetLicenseStatus",
+            key: none(),
+            needs_row: false,
+        },
+    ];
+    p
 }
 
 pub fn capabilities() -> ListPage {
@@ -1238,9 +1421,9 @@ pub fn config_file() -> SettingsPage {
             label: "Load from file…",
             method: "SetConfig",
             form: Form {
-                confirm: Some(|_| {
+                confirm: Some(|_, _| {
                     Some(
-                        "Replace the server's whole configuration with this file? The server restarts and every VPN session is disconnected.",
+                        "Replace the server's whole configuration with this file? The server restarts and every VPN session is disconnected.".into(),
                     )
                 }),
                 ..form(
@@ -1302,12 +1485,12 @@ pub fn server_commands() -> Vec<Action> {
             label: "Reboot server…",
             method: "RebootServer",
             form: Form {
-                confirm: Some(|v| {
+                confirm: Some(|_, v| {
                     Some(if get_u64(v, "IntValue_u32") == 1 {
                         "Reset the server to factory defaults? Every virtual hub, user and setting is deleted, and the server restarts."
                     } else {
                         "Restart the VPN server? Every VPN session is disconnected."
-                    })
+                    }.into())
                 }),
                 ..form(
                 "Reboot VPN server",
@@ -2487,6 +2670,16 @@ pub fn server_pages(
         "Network adapters",
         Page::List(ethernet_devices()),
     );
+    add(
+        Some("b_support_license"),
+        "Licenses",
+        Page::List(licenses()),
+    );
+    add(
+        Some("b_support_eth_vlan"),
+        "Tagged VLAN",
+        Page::List(tagged_vlan()),
+    );
     if kind != Bridge {
         add(
             Some("b_support_layer3"),
@@ -2732,6 +2925,7 @@ mod tests {
     fn ctx() -> Ctx {
         Ctx {
             hub: Some("HUB".into()),
+            ..Default::default()
         }
     }
 
@@ -2977,6 +3171,121 @@ mod tests {
     }
 
     #[test]
+    fn tagged_vlan_lists_supported_adapters_and_switches_them() {
+        let p = tagged_vlan();
+        let keep = p.keep.unwrap();
+        assert!(keep(&ctx(), &json!({"Support_bool": true})));
+        assert!(!keep(&ctx(), &json!({"Support_bool": false})));
+        let row = json!({"DeviceName_str": "Intel(R) PRO/1000"});
+        let calls: Vec<Value> = p
+            .actions
+            .iter()
+            .map(|a| match a {
+                Action::Call { params, .. } => params(&ctx(), &row),
+                _ => panic!(),
+            })
+            .collect();
+        assert_eq!(
+            calls,
+            [
+                json!({"StrValue_str": "Intel(R) PRO/1000", "IntValue_u32": 1}),
+                json!({"StrValue_str": "Intel(R) PRO/1000", "IntValue_u32": 0})
+            ]
+        );
+        let has = |c: &str| c == "b_support_eth_vlan";
+        let names: Vec<_> = server_pages(ServerKind::Standalone, false, &has)
+            .into_iter()
+            .map(|p| p.0)
+            .collect();
+        assert!(names.contains(&"Tagged VLAN"));
+        let none = |_: &str| false;
+        assert!(
+            !server_pages(ServerKind::Standalone, false, &none)
+                .iter()
+                .any(|p| p.0 == "Tagged VLAN")
+        );
+    }
+
+    #[test]
+    fn local_bridge_creation_warns_like_the_official_manager() {
+        let p = local_bridges();
+        let Action::Form { form, .. } = &p.actions[0] else {
+            panic!()
+        };
+        let ask = form.confirm.expect("creating a bridge explains first");
+        let plain = Ctx::default();
+        let vm = Ctx {
+            in_vm: true,
+            ..Default::default()
+        };
+        let nic = json!({"DeviceName_str": "eth0", "TapMode_bool": false});
+        let q = ask(&plain, &nic).unwrap();
+        assert!(q.contains("Intel") && !q.contains("virtual machine"), "{q}");
+        let q = ask(&vm, &nic).unwrap();
+        assert!(
+            q.contains("virtual machine") && q.contains("Promiscuous"),
+            "{q}"
+        );
+        for dev in ["tap_soft", "vpn_x", "tun0"] {
+            let q = ask(
+                &plain,
+                &json!({"DeviceName_str": dev, "TapMode_bool": false}),
+            )
+            .unwrap();
+            assert!(
+                q.contains(dev) && q.contains("virtual network adapter"),
+                "{q}"
+            );
+        }
+        let new_tap = json!({"DeviceName_str": "soft", "TapMode_bool": true});
+        assert!(ask(&plain, &new_tap).is_none());
+        assert!(ask(&vm, &new_tap).unwrap().contains("virtual machine"));
+
+        let lookup = |k: &str| form.fields.iter().find(|f| f.key == k).unwrap().lookup;
+        assert_eq!(lookup("HubNameLB_str"), &[crate::spec::HUBS][..]);
+        assert_eq!(lookup("DeviceName_str"), &[crate::spec::ADAPTERS][..]);
+    }
+
+    #[test]
+    fn bridge_page_says_when_bridging_cannot_work() {
+        let n = local_bridges().notice.expect("bridge page checks support");
+        assert_eq!(n.method, "GetBridgeSupport");
+        let ok = json!({"IsBridgeSupportedOs_bool": true, "IsWinPcapNeeded_bool": false});
+        assert_eq!((n.text)(&ok), None);
+        let unsupported = json!({"IsBridgeSupportedOs_bool": false});
+        assert!((n.text)(&unsupported).unwrap().contains("operating system"));
+        let pcap = json!({"IsBridgeSupportedOs_bool": true, "IsWinPcapNeeded_bool": true});
+        assert!((n.text)(&pcap).unwrap().contains("WinPcap"));
+    }
+
+    #[test]
+    fn licenses_follow_the_server() {
+        let has = |c: &str| c == "b_support_license";
+        let pages = server_pages(ServerKind::Standalone, false, &has);
+        assert!(pages.iter().any(|p| p.0 == "Licenses"));
+        let none = |_: &str| false;
+        assert!(
+            !server_pages(ServerKind::Standalone, false, &none)
+                .iter()
+                .any(|p| p.0 == "Licenses")
+        );
+        let p = licenses();
+        let status = &p.columns[3];
+        assert_eq!((status.cell)(&json!({"Status_u32": 1})), "Expired");
+        assert_eq!(
+            (p.columns[4].cell)(&json!({"Expires_dt": "1970-01-01T09:00:00.000Z"})),
+            "No expiration"
+        );
+        let Action::Delete { key, .. } = &p.actions[1] else {
+            panic!()
+        };
+        assert_eq!(
+            key(&ctx(), &json!({"Id_u32": 7})),
+            json!({"IntValue_u32": 7})
+        );
+    }
+
+    #[test]
     fn name_fields_offer_a_pick_list() {
         let user = user_form("x");
         let g = user
@@ -3021,11 +3330,11 @@ mod tests {
         };
         let ask = f.confirm.expect("reboot asks");
         assert!(
-            ask(&json!({"IntValue_u32": 1}))
+            ask(&Ctx::default(), &json!({"IntValue_u32": 1}))
                 .unwrap()
                 .contains("factory")
         );
-        assert!(ask(&json!({"IntValue_u32": 0})).is_some());
+        assert!(ask(&Ctx::default(), &json!({"IntValue_u32": 0})).is_some());
         let cfg = config_file();
         assert!(cfg.confirm.is_some());
         let load = cfg
@@ -3036,7 +3345,10 @@ mod tests {
         let Action::Form { form: f, .. } = load else {
             panic!()
         };
-        assert!(f.confirm.is_some_and(|c| c(&json!({})).is_some()));
+        assert!(
+            f.confirm
+                .is_some_and(|c| c(&Ctx::default(), &json!({})).is_some())
+        );
     }
 
     #[test]
@@ -3074,8 +3386,7 @@ mod tests {
             check_action("server commands", &a, &Value::Null, &mut used);
         }
         used.extend(["GetServerInfo", "GetServerStatus", "GetAdminMsg"]);
-        let missing: Vec<&str> = softether_api::schema::METHODS
-            .iter()
+        let missing: Vec<&str> = softether_api::supplement::all_methods()
             .map(|m| m.name)
             .filter(|m| !used.contains(m) && !["Test", "Crash"].contains(m))
             .collect();

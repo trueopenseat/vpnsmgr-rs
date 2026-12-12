@@ -97,13 +97,34 @@ impl ServerProfile {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profiles {
+    /// Look for newer builds of connected servers, as the official manager does.
+    #[serde(default = "yes")]
+    pub check_updates: bool,
+    /// Builds the user said not to remind about, by update target key.
+    #[serde(default)]
+    pub ignored_updates: std::collections::BTreeMap<String, u32>,
+    /// The PKCS#11 module last used for smart cards.
+    #[serde(default)]
+    pub smartcard_module: String,
     #[serde(default)]
     pub servers: Vec<ServerProfile>,
     /// Settings from a newer version, kept so a save doesn't drop them.
     #[serde(flatten, default)]
     pub extra: toml::Table,
+}
+
+impl Default for Profiles {
+    fn default() -> Self {
+        Profiles {
+            check_updates: true,
+            ignored_updates: Default::default(),
+            smartcard_module: String::new(),
+            servers: vec![],
+            extra: Default::default(),
+        }
+    }
 }
 
 impl Profiles {
@@ -241,6 +262,18 @@ mod tests {
         // A good file loads without a warning.
         Profiles::default().save(&path).unwrap();
         assert!(Profiles::load_or_set_aside(&path).1.is_none());
+    }
+
+    #[test]
+    fn update_settings_default_on_and_round_trip() {
+        let p: Profiles = toml::from_str("").unwrap();
+        assert!(p.check_updates);
+        let mut p = p;
+        p.check_updates = false;
+        p.ignored_updates
+            .insert("softether/vpnserver@h".into(), 9900);
+        let back: Profiles = toml::from_str(&toml::to_string(&p).unwrap()).unwrap();
+        assert_eq!(back, p);
     }
 
     #[test]

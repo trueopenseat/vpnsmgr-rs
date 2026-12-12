@@ -83,6 +83,19 @@ pub const GROUPS: Lookup = Lookup {
     suffix: " (group)",
 };
 
+pub const HUBS: Lookup = Lookup {
+    method: "EnumHub",
+    rows: "HubList",
+    name: "HubName_str",
+    suffix: "",
+};
+pub const ADAPTERS: Lookup = Lookup {
+    method: "EnumEthernet",
+    rows: "EthList",
+    name: "DeviceName_str",
+    suffix: "",
+};
+
 /// (label, value) pairs from `result`, sorted by name.
 pub fn lookup_items(l: &Lookup, result: &Value) -> Vec<(String, String)> {
     let mut names: Vec<String> = crate::ops::rows(result, l.rows)
@@ -526,6 +539,8 @@ pub fn apply(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Ctx {
     pub hub: Option<String>,
+    /// The server says it runs in a virtual machine (`b_is_in_vm`).
+    pub in_vm: bool,
 }
 
 impl Ctx {
@@ -619,6 +634,9 @@ pub fn choice_label(options: &[(u32, &str)], v: u32) -> String {
 }
 
 /// A form opened from a list or a settings page.
+/// `Some(message)` for the submitted values asks before sending them.
+pub type ConfirmFn = fn(&Ctx, &Value) -> Option<String>;
+
 #[derive(Clone)]
 pub struct Form {
     pub title: &'static str,
@@ -632,7 +650,7 @@ pub struct Form {
     pub prepare: Option<PrepareFn>,
     /// `Some(question)` for the submitted values asks before sending them,
     /// with a dangerous-style button.
-    pub confirm: Option<fn(&Value) -> Option<&'static str>>,
+    pub confirm: Option<ConfirmFn>,
 }
 
 impl Form {
@@ -816,6 +834,17 @@ pub struct ListPage {
     pub live: bool,
     /// Rows to show; `None` shows all.
     pub keep: Option<fn(&Ctx, &Value) -> bool>,
+    /// A warning shown above the table, from a second call.
+    pub notice: Option<Notice>,
+    pub description: Option<&'static str>,
+}
+
+/// Calls `method` (no parameters) when the page loads; `text` of the
+/// result, if any, is shown as a warning.
+#[derive(Clone, Copy)]
+pub struct Notice {
+    pub method: &'static str,
+    pub text: fn(&Value) -> Option<String>,
 }
 
 /// A settings screen: one object read with `get` and written with `set`
@@ -1206,6 +1235,7 @@ mod tests {
     fn ctx_params() {
         let ctx = Ctx {
             hub: Some("H".into()),
+            ..Default::default()
         };
         let p = key_param("Name_str", "Name_str")(&ctx, &json!({"Name_str":"u"}));
         assert_eq!(p, json!({"HubName_str":"H","Name_str":"u"}));

@@ -30,6 +30,8 @@ pub struct PageView {
     /// The next load replaces local edits (after Save or an explicit discard).
     discard_edits: bool,
     last_load: Option<Instant>,
+    /// List pages: the warning from `ListPage::notice`, once loaded.
+    notice: Option<String>,
     policy: RefreshPolicy,
     window: AnyWindowHandle,
     _subs: Vec<Subscription>,
@@ -68,6 +70,7 @@ impl PageView {
             dirty: false,
             discard_edits: false,
             last_load: None,
+            notice: None,
             policy: RefreshPolicy::default(),
             window: window.window_handle(),
             _subs: vec![sub],
@@ -128,9 +131,23 @@ impl PageView {
         cx.notify();
         let (method, params) = self.get_call();
         let client = self.env.client.clone();
+        let notice = match &self.page {
+            Page::List(p) => p.notice,
+            _ => None,
+        };
         cx.spawn(async move |this, cx| {
             let r = ops::call(&client, method, &params).await;
             let _ = this.update(cx, |p, cx| p.loaded(r, cx));
+            if let Some(n) = notice {
+                let text = ops::call(&client, n.method, &serde_json::json!({}))
+                    .await
+                    .ok()
+                    .and_then(|v| (n.text)(&v));
+                let _ = this.update(cx, |p, cx| {
+                    p.notice = text;
+                    cx.notify();
+                });
+            }
         })
         .detach();
     }
@@ -535,7 +552,7 @@ impl Render for PageView {
         let description = match &self.page {
             Page::Settings(p) => p.description,
             Page::Array(p) => p.description,
-            Page::List(_) => None,
+            Page::List(p) => p.description,
         };
 
         let header = h_flex()
@@ -582,6 +599,18 @@ impl Render for PageView {
         let mut col = v_flex().size_full().gap_3().p_4().child(header);
         if let Some(d) = description {
             col = col.child(div().text_sm().text_color(theme.muted_foreground).child(d));
+        }
+        if let Some(n) = &self.notice {
+            col = col.child(
+                div()
+                    .p_3()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(theme.warning)
+                    .text_sm()
+                    .text_color(theme.foreground)
+                    .child(n.clone()),
+            );
         }
         if let Some(e) = self.data.error() {
             col = col.child(

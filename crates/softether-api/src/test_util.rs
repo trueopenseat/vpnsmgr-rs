@@ -126,3 +126,56 @@ pub async fn mock_rpc(
     .await;
     (server, calls)
 }
+
+/// An HTTPS server answering every GET with `body`.
+pub struct TextServer {
+    pub port: u16,
+    /// SHA-1 of its certificate, uppercase hex.
+    pub sha1: String,
+    /// Path and query of each request.
+    pub requests: Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+pub async fn mock_text(body: &'static str) -> TextServer {
+    use sha1::Digest;
+    let ck = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let cert_der = ck.cert.der().to_vec();
+    let key_der = ck.signing_key.serialize_der();
+    let sha1: String = sha1::Sha1::digest(&cert_der)
+        .iter()
+        .map(|b| format!("{b:02X}"))
+        .collect();
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![cert_der.into()],
+            rustls::pki_types::PrivateKeyDer::Pkcs8(key_der.into()),
+        )
+        .unwrap();
+    let tls = axum_server::tls_rustls::RustlsConfig::from_config(Arc::new(config));
+    let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let r2 = requests.clone();
+    let app = Router::new().fallback(move |uri: axum::http::Uri| {
+        let r2 = r2.clone();
+        async move {
+            r2.lock().unwrap().push(uri.to_string());
+            body
+        }
+    });
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = axum_server::tls_rustls::from_tcp_rustls(listener, tls).unwrap();
+    tokio::spawn(async move {
+        let _ = server.serve(app.into_make_service()).await;
+    });
+    TextServer {
+        port,
+        sha1,
+        requests,
+    }
+}

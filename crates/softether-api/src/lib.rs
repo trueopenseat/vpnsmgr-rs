@@ -3,7 +3,9 @@
 mod client;
 mod error;
 mod generated;
+pub mod supplement;
 mod tls;
+pub mod update;
 pub mod values;
 
 #[cfg(feature = "test-util")]
@@ -18,7 +20,10 @@ pub use values::{Bin, Dt};
 impl schema::TypeSchema {
     /// Looks up a generated type by name.
     pub fn find(name: &str) -> Option<&'static schema::TypeSchema> {
-        schema::TYPES.iter().find(|t| t.name == name)
+        schema::TYPES
+            .iter()
+            .chain(supplement::TYPES)
+            .find(|t| t.name == name)
     }
 
     pub fn field(&self, json: &str) -> Option<&'static schema::FieldSchema> {
@@ -29,6 +34,6 @@ impl schema::TypeSchema {
 impl schema::MethodSchema {
     /// Looks up an RPC method by its wire name.
     pub fn find(name: &str) -> Option<&'static schema::MethodSchema> {
-        schema::METHODS.iter().find(|m| m.name == name)
+        supplement::all_methods().find(|m| m.name == name)
     }
 }

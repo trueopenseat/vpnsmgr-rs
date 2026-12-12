@@ -35,6 +35,8 @@ pub struct AppView {
     connecting: HashSet<Uuid>,
     /// Proxy passwords the keychain could not keep, for this run only.
     proxy_passwords: HashMap<Uuid, String>,
+    /// Newer server builds found for connected servers, not yet dismissed.
+    updates: HashMap<Uuid, (crate::updates::Target, softether_api::update::Update)>,
     sidebar_open: bool,
     _host_sub: Subscription,
 }
@@ -153,6 +155,7 @@ impl AppView {
             servers: HashMap::new(),
             connecting: HashSet::new(),
             proxy_passwords: HashMap::new(),
+            updates: HashMap::new(),
             sidebar_open: true,
             _host_sub: sub,
         }
@@ -167,6 +170,36 @@ impl AppView {
                 cx,
             );
         }
+    }
+
+    /// Remembers the PKCS#11 module the user picked, for next time.
+    fn remember_module(&self, cx: &mut Context<Self>) -> super::smartcard::RememberFn {
+        let me = cx.entity().downgrade();
+        Rc::new(move |module, cx| {
+            let _ = me.update(cx, |app, cx| {
+                if app.profiles.smartcard_module != module {
+                    app.profiles.smartcard_module = module;
+                    app.save_profiles(cx);
+                }
+            });
+        })
+    }
+
+    /// Smart Card Manager: pick a card, then list, write and delete objects.
+    fn smart_cards(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let host = self.host.clone();
+        let then: super::smartcard::ChosenFn = Rc::new(move |card, window, cx| {
+            super::smartcard::open_manager(&host, card, window, cx)
+        });
+        let remember = self.remember_module(cx);
+        let module = self.profiles.smartcard_module.clone();
+        super::smartcard::choose_card(&self.host, &module, remember, then, window, cx);
+    }
+
+    fn open_certgen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let module = self.profiles.smartcard_module.clone();
+        let remember = self.remember_module(cx);
+        super::certgen::open(&self.host, module, remember, window, cx)
     }
 
     fn edit_server(&mut self, id: Option<Uuid>, window: &mut Window, cx: &mut Context<Self>) {
@@ -261,6 +294,7 @@ impl AppView {
                     }
                     app.profiles.remove(id);
                     app.servers.remove(&id);
+                    app.updates.remove(&id);
                     app.proxy_passwords.remove(&id);
                     app.selected = app.profiles.servers.first().map(|p| p.id);
                     app.save_profiles(cx);
@@ -278,7 +312,104 @@ impl AppView {
 
     fn disconnect(&mut self, id: Uuid, cx: &mut Context<Self>) {
         self.servers.remove(&id);
+        self.updates.remove(&id);
         cx.notify();
+    }
+
+    /// Asks SoftEther's update service about `t`; quiet when it cannot.
+    fn check_update(&mut self, id: Uuid, t: crate::updates::Target, cx: &mut Context<Self>) {
+        if !self.profiles.check_updates {
+            return;
+        }
+        let rt = self.rt.clone();
+        cx.spawn(async move |this, cx| {
+            use softether_api::update;
+            // Debug builds can point the check at a test service.
+            let (url, pin) = match (
+                cfg!(debug_assertions),
+                std::env::var("VPNSMGR_UPDATE_URL"),
+                std::env::var("VPNSMGR_UPDATE_SHA1"),
+            ) {
+                (true, Ok(u), Ok(p)) => (u, vec![p]),
+                _ => (
+                    update::URL_GLOBAL.to_string(),
+                    update::CERT_SHA1.iter().map(|s| s.to_string()).collect(),
+                ),
+            };
+            let pins: Vec<&str> = pin.iter().map(String::as_str).collect();
+            let found = update::check(&url, &pins, &t.family, &t.software, t.build, &rt).await;
+            let Ok(Some(u)) = found else { return };
+            let _ = this.update(cx, |app, cx| {
+                if app.servers.contains_key(&id)
+                    && crate::updates::should_tell(&app.profiles, &t, &u)
+                {
+                    app.updates.insert(id, (t, u));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn dismiss_update(&mut self, id: Uuid, forever: bool, cx: &mut Context<Self>) {
+        if let Some((t, u)) = self.updates.remove(&id)
+            && forever
+        {
+            self.profiles.ignored_updates.insert(t.key(), u.build);
+            self.save_profiles(cx);
+        }
+        cx.notify();
+    }
+
+    fn about(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let fields = vec![
+            Field::read_only("version", "Version"),
+            Field::read_only("about", "What it does"),
+            Field::read_only("source", "Counterpart of"),
+            Field::bool("check_updates", "Check connected servers for newer builds"),
+        ];
+        let base = json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "about": "Manages SoftEther VPN Server and VPN Bridge over their JSON-RPC API.",
+            "source": "the official SoftEther VPN Server Manager (vpnsmgr) for Windows; not made by the SoftEther VPN Project",
+            "check_updates": self.profiles.check_updates,
+        });
+        let form = cx.new(|cx| FormView::new(fields, base, false, window, cx));
+        let (h1, f2) = (self.host.clone(), form.clone());
+        let weak = cx.weak_entity();
+        self.host.update(cx, |m, cx| {
+            m.open(
+                Modal {
+                    title: "About SoftEther VPN Server Manager".into(),
+                    content: form.into(),
+                    buttons: vec![ModalButton {
+                        label: "Close".into(),
+                        kind: ButtonKind::Primary,
+                        on_click: Rc::new(move |_, cx| {
+                            let on = f2
+                                .update(cx, |f, cx| f.submit(cx))
+                                .map(|v| get_bool(&v, "check_updates"));
+                            let _ = weak.update(cx, |app, cx| {
+                                if let Some(on) = on
+                                    && on != app.profiles.check_updates
+                                {
+                                    app.profiles.check_updates = on;
+                                    if !on {
+                                        app.updates.clear();
+                                    }
+                                    app.save_profiles(cx);
+                                }
+                            });
+                            h1.update(cx, |m, cx| m.close(cx));
+                        }),
+                    }],
+                    width: px(560.),
+                    error: None,
+                    busy: false,
+                },
+                cx,
+            )
+        });
     }
 
     /// Keeps the proxy password in the keychain, or removes it when unused.
@@ -364,10 +495,25 @@ impl AppView {
                 {
                     toast(&self.host, w, ToastKind::Error, cx);
                 }
+                // As the official manager: a server administrator's
+                // connection checks the server's build for updates.
+                let target = match s.hub_admin() {
+                    Some(_) => None,
+                    None => crate::updates::Target::new(
+                        &s.info.server_family_name,
+                        &s.info.server_product_name,
+                        s.info.server_build_int,
+                        s.kind == session::ServerKind::Bridge,
+                        &s.profile.host,
+                    ),
+                };
                 let host = self.host.clone();
                 let view = cx.new(|cx| ServerView::new(*s, host, window, cx));
                 self.servers.insert(id, view);
                 self.selected = Some(id);
+                if let Some(t) = target {
+                    self.check_update(id, t, cx);
+                }
             }
             Outcome::AskPassword { error } => self.ask_password(id, error, window, cx),
             Outcome::Trust { fingerprint } => {
@@ -578,7 +724,11 @@ impl AppView {
             )
             .child(
                 tool_button("new-cert", "Create certificate…", true)
-                    .on_click(cx.listener(|app, _, w, cx| super::certgen::open(&app.host, w, cx))),
+                    .on_click(cx.listener(|app, _, w, cx| app.open_certgen(w, cx))),
+            )
+            .child(
+                tool_button("smartcards", "Smart card manager…", true)
+                    .on_click(cx.listener(|app, _, w, cx| app.smart_cards(w, cx))),
             )
             .child(
                 h_flex()
@@ -596,7 +746,12 @@ impl AppView {
                                 app.delete_server(id, cx)
                             }
                         }),
-                    )),
+                    ))
+                    .child(div().flex_1())
+                    .child(
+                        tool_button("about", "About…", true)
+                            .on_click(cx.listener(|app, _, w, cx| app.about(w, cx))),
+                    ),
             )
     }
 
@@ -658,6 +813,33 @@ impl AppView {
                                 .on_click(cx.listener(move |app, _, _, cx| app.disconnect(id, cx))),
                         ),
                 )
+                .when_some(self.updates.get(&id).cloned(), |col, (_, u)| {
+                    let url = u.url.clone();
+                    col.child(
+                        h_flex()
+                            .px_3()
+                            .py_2()
+                            .gap_2()
+                            .border_b_1()
+                            .border_color(theme.border)
+                            .bg(theme.muted)
+                            .child(div().flex_1().text_sm().text_color(theme.foreground).child(
+                                format!(
+                                    "A newer build of this server is available: {} (build {}, released {}).",
+                                    u.version, u.build, u.date
+                                ),
+                            ))
+                            .child(tool_button("upd-open", "Download…", true).on_click(
+                                cx.listener(move |_, _, _, cx| cx.open_url(&url)),
+                            ))
+                            .child(tool_button("upd-ignore", "Don't remind me", true).on_click(
+                                cx.listener(move |app, _, _, cx| app.dismiss_update(id, true, cx)),
+                            ))
+                            .child(tool_button("upd-close", "Close", true).on_click(
+                                cx.listener(move |app, _, _, cx| app.dismiss_update(id, false, cx)),
+                            )),
+                    )
+                })
                 .child(div().flex_1().min_h_0().child(view.clone()))
                 .into_any_element();
         }

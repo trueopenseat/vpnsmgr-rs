@@ -9,6 +9,7 @@ pub mod form;
 pub mod page;
 pub mod server;
 pub mod setup;
+pub mod smartcard;
 pub mod table;
 
 use gpui_kit::component::ActiveTheme;

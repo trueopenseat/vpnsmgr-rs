@@ -361,6 +361,7 @@ pub fn load_key_pair(
 pub const FORMATS: &[(u32, &str)] = &[
     (0, "X.509 certificate and private key (two PEM files)"),
     (1, "PKCS#12 file (certificate and key, password protected)"),
+    (2, "Write to a smart card"),
 ];
 
 const SIGNERS: &[(u32, &str)] = &[
@@ -387,6 +388,8 @@ pub fn fields() -> Vec<crate::spec::Field> {
         Field::section("Save as"),
         Field::choice("format", "Format", FORMATS),
         Field::password("p12_password", "PKCS#12 password"),
+        Field::text("card_name", "Name on the smart card")
+            .help("Leave empty to use the common name."),
     ]
 }
 
@@ -394,7 +397,7 @@ pub fn defaults() -> serde_json::Value {
     serde_json::json!({
         "cn": "", "o": "", "ou": "", "c": "", "st": "", "l": "", "serial": "",
         "days": 3650, "bits": 2048, "signer": 0, "ca_cert": "", "ca_key": "",
-        "format": 0, "p12_password": "",
+        "format": 0, "p12_password": "", "card_name": "",
     })
 }
 
@@ -405,6 +408,11 @@ pub fn request_fields() -> Vec<crate::spec::Field> {
         .into_iter()
         .take_while(|f| f.label != "Save as")
         .collect()
+}
+
+/// A certificate's DER, from DER or PEM.
+pub fn cert_der(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    der_of(bytes, &["CERTIFICATE"]).ok_or_else(|| "The file is not a certificate.".to_string())
 }
 
 /// A private key (PEM or DER, PKCS#8 or PKCS#1 RSA) as PKCS#8 DER.

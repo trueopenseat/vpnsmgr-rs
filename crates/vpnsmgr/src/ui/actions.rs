@@ -477,7 +477,7 @@ pub fn open_form_with(
     method: &'static str,
     done: &str,
     prepare: Option<crate::spec::PrepareFn>,
-    ask: Option<fn(&Value) -> Option<&'static str>>,
+    ask: Option<crate::spec::ConfirmFn>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -507,14 +507,14 @@ pub fn open_form_with(
                             let Some(value) = form_ok.update(cx, |f, cx| f.submit(cx)) else {
                                 return;
                             };
-                            match ask.and_then(|a| a(&value)) {
+                            match ask.and_then(|a| a(&env_ok.ctx, &value)) {
                                 None => submit(&env_ok, method, value, prepare, done.clone(), cx),
                                 Some(question) => {
                                     let (env2, done2) = (env_ok.clone(), done.clone());
                                     confirm(
                                         &env_ok.host,
                                         "Are you sure?",
-                                        question,
+                                        &question,
                                         "Continue",
                                         true,
                                         Rc::new(move |_, cx| {

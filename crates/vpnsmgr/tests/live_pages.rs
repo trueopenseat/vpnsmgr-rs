@@ -242,10 +242,12 @@ async fn every_page_loads_and_saves() {
 
     let ctx = Ctx {
         hub: Some(HUB.into()),
+        ..Default::default()
     };
-    let server_ctx = Ctx { hub: None };
+    let server_ctx = Ctx::default();
     let l3_ctx = Ctx {
         hub: Some(L3.into()),
+        ..Default::default()
     };
     let mut problems: Vec<String> = vec![];
     let mut checked = 0;
@@ -274,6 +276,12 @@ async fn every_page_loads_and_saves() {
             Page::List(p) => {
                 let r = match call(&c, p.method, &(p.params)(ctx, &Value::Null)).await {
                     Ok(r) => r,
+                    // Tagged VLAN works only on Windows servers; elsewhere the
+                    // server says so, and the page shows that answer.
+                    Err(e) if p.method == "EnumEthVLan" && e.contains("(error 33)") => {
+                        println!("{name}: unsupported on this server, as expected");
+                        continue;
+                    }
                     Err(e) => {
                         problems.push(format!("{name}: {} failed: {e}", p.method));
                         continue;

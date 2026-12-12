@@ -29,6 +29,7 @@ rand = "0.8"
 pkcs8 = { version = "0.10", features = ["encryption", "pem"] }
 time = "0.3"
 rustls-pki-types = "1"
+cryptoki = "0.12.1"
 
 [dev-dependencies]
 softether-api = { workspace = true, features = ["test-util"] }
