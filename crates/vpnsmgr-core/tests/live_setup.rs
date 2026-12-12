@@ -1,12 +1,12 @@
 //! Easy setup against a real SoftEther VPN Server: a remote-access plan and an
 //! edge plan whose cascade connects back to the same server.
 //!
-//! `VPNSMGR_LIVE_PASSWORD=<password> cargo test -p vpnsmgr --test live_setup -- --ignored`
+//! `VPNSMGR_LIVE_PASSWORD=<password> cargo test -p vpnsmgr-core --test live_setup -- --ignored`
 
 use serde_json::{Value, json};
 use softether_api::{ApiError, Client, ClientConfig};
-use vpnsmgr::ops::{call, rows};
-use vpnsmgr::setup;
+use vpnsmgr_core::ops::{call, rows};
+use vpnsmgr_core::setup;
 
 async fn connect() -> Client {
     let password = std::env::var("VPNSMGR_LIVE_PASSWORD").expect("VPNSMGR_LIVE_PASSWORD");
@@ -102,7 +102,7 @@ async fn remote_access_and_edge_setups_apply() {
 #[tokio::test]
 #[ignore]
 async fn generated_certificates_are_accepted() {
-    use vpnsmgr::certgen::{Request, generate};
+    use vpnsmgr_core::certgen::{Request, generate};
     let c = connect().await;
     let hub = "LIVECERT";
     let _ = call(&c, "DeleteHub", &json!({"HubName_str": hub})).await;
@@ -170,8 +170,8 @@ async fn generated_certificates_are_accepted() {
 #[ignore]
 async fn server_certificate_import_and_export() {
     use base64::Engine;
-    use vpnsmgr::certgen::{Request, generate};
-    use vpnsmgr::pages::prepare_key_pair;
+    use vpnsmgr_core::certgen::{Request, generate};
+    use vpnsmgr_core::pages::prepare_key_pair;
     let b64 = |d: &[u8]| base64::engine::general_purpose::STANDARD.encode(d);
     let c = connect().await;
     let original = call(&c, "GetServerCert", &json!({})).await.unwrap();
@@ -242,7 +242,7 @@ async fn cascade_client_certificate_from_pkcs12() {
     .await
     .unwrap();
 
-    let g = vpnsmgr::certgen::generate(&vpnsmgr::certgen::Request {
+    let g = vpnsmgr_core::certgen::generate(&vpnsmgr_core::certgen::Request {
         common_name: "cascade-client".into(),
         days: 30,
         bits: 2048,
@@ -250,8 +250,8 @@ async fn cascade_client_certificate_from_pkcs12() {
     })
     .unwrap();
     let p12 = g.pkcs12("pw", "cascade-client").unwrap();
-    let page = vpnsmgr::pages::cascades();
-    let Some(vpnsmgr::spec::Action::Form { form, method, .. }) =
+    let page = vpnsmgr_core::pages::cascades();
+    let Some(vpnsmgr_core::spec::Action::Form { form, method, .. }) =
         page.actions.iter().find(|a| a.label() == "New")
     else {
         panic!("no New action")
@@ -284,7 +284,7 @@ async fn cascade_client_certificate_from_pkcs12() {
 async fn restart_waits_for_the_restarted_server() {
     let c = connect().await;
     let pause = || tokio::time::sleep(std::time::Duration::from_secs(1));
-    vpnsmgr::checks::restart_and_wait(&c, pause, 60)
+    vpnsmgr_core::checks::restart_and_wait(&c, pause, 60)
         .await
         .expect("server back");
     // The server answers normal calls again.

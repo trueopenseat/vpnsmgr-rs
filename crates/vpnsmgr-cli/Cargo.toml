@@ -1,0 +1,14 @@
+[package]
+name = "vpnsmgr-cli"
+description = "SoftEther VPN Server Manager on the command line"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+vpnsmgr-core.workspace = true
+softether-api.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/softether-api", "crates/vpnsmgr", "tools/codegen"]
+members = ["crates/softether-api", "crates/vpnsmgr-core", "crates/vpnsmgr", "crates/vpnsmgr-cli", "tools/codegen"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +11,7 @@ rust-version = "1.100"
 
 [workspace.dependencies]
 softether-api = { path = "crates/softether-api" }
+vpnsmgr-core = { path = "crates/vpnsmgr-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

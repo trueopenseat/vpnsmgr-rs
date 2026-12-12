@@ -24,11 +24,11 @@ jobs:
       - name: Live page tests (every screen loads, saves unchanged, actions run)
         env:
           VPNSMGR_LIVE_PASSWORD: livepw
-        run: cargo test -p vpnsmgr --test live_pages -- --ignored --nocapture
+        run: cargo test -p vpnsmgr-core --test live_pages -- --ignored --nocapture
       - name: Live easy setup test
         env:
           VPNSMGR_LIVE_PASSWORD: livepw
-        run: cargo test -p vpnsmgr --test live_setup -- --ignored --nocapture --test-threads=1
+        run: cargo test -p vpnsmgr-core --test live_setup -- --ignored --nocapture --test-threads=1
 
   # The official SoftEther VPN Server for Windows: local bridges and Tagged
   # VLAN only answer in full there, and its hamcore.se2 carries the WinPcap
@@ -48,7 +48,7 @@ jobs:
         shell: pwsh
         env:
           VPNSMGR_TEST_HAMCORE: ${{ runner.temp }}\softether\server\hamcore.se2
-        run: cargo test -p vpnsmgr --lib hamcore -- --ignored --nocapture
+        run: cargo test -p vpnsmgr-core --lib hamcore -- --ignored --nocapture
       - name: Live API tests
         env:
           VPNSMGR_LIVE_PASSWORD: livepw
@@ -56,8 +56,8 @@ jobs:
       - name: Live page tests, with local bridges and Tagged VLAN
         env:
           VPNSMGR_LIVE_PASSWORD: livepw
-        run: cargo test -p vpnsmgr --test live_pages -- --ignored --nocapture --test-threads=1
+        run: cargo test -p vpnsmgr-core --test live_pages -- --ignored --nocapture --test-threads=1
       - name: Live easy setup test
         env:
           VPNSMGR_LIVE_PASSWORD: livepw
-        run: cargo test -p vpnsmgr --test live_setup -- --ignored --nocapture --test-threads=1
+        run: cargo test -p vpnsmgr-core --test live_setup -- --ignored --nocapture --test-threads=1

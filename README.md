@@ -105,8 +105,8 @@ Live tests run against a real server built from upstream:
 ```sh
 scripts/live-server.sh /tmp/se livepw 5555
 VPNSMGR_LIVE_PASSWORD=livepw cargo test -p softether-api --test live -- --ignored
-VPNSMGR_LIVE_PASSWORD=livepw cargo test -p vpnsmgr --test live_pages -- --ignored
-VPNSMGR_LIVE_PASSWORD=livepw cargo test -p vpnsmgr --test live_setup -- --ignored --test-threads=1
+VPNSMGR_LIVE_PASSWORD=livepw cargo test -p vpnsmgr-core --test live_pages -- --ignored
+VPNSMGR_LIVE_PASSWORD=livepw cargo test -p vpnsmgr-core --test live_setup -- --ignored --test-threads=1
 ```
 
 ### Regenerating the API code

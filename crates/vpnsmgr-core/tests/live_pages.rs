@@ -3,13 +3,13 @@
 //! settings and array page saves its own values back unchanged.
 //!
 //! `scripts/live-server.sh <dir> <password> 5555`, then
-//! `VPNSMGR_LIVE_PASSWORD=<password> cargo test -p vpnsmgr --test live_pages -- --ignored --nocapture`
+//! `VPNSMGR_LIVE_PASSWORD=<password> cargo test -p vpnsmgr-core --test live_pages -- --ignored --nocapture`
 
 use serde_json::{Value, json};
 use softether_api::{ApiError, Client, ClientConfig};
-use vpnsmgr::pages::{hub_pages, l3_switch_pages, server_pages};
-use vpnsmgr::session::ServerKind;
-use vpnsmgr::spec::{self, Action, Ctx, FieldKind, Page};
+use vpnsmgr_core::pages::{hub_pages, l3_switch_pages, server_pages};
+use vpnsmgr_core::session::ServerKind;
+use vpnsmgr_core::spec::{self, Action, Ctx, FieldKind, Page};
 
 const HUB: &str = "LIVEPAGES";
 const L3: &str = "LIVEL3";
@@ -151,7 +151,7 @@ async fn connect() -> Client {
 }
 
 async fn call(c: &Client, m: &str, p: &Value) -> Result<Value, String> {
-    vpnsmgr::ops::call(c, m, p).await
+    vpnsmgr_core::ops::call(c, m, p).await
 }
 
 /// The form's own values written back over `obj`, as Save would send them.
@@ -232,7 +232,7 @@ async fn every_page_loads_and_saves() {
     .unwrap();
     let mut user = json!({"HubName_str": HUB, "Name_str": "alice", "AuthType_u32": 1, "Auth_Password_str": "pw"});
     user["UsePolicy_bool"] = json!(true);
-    for (k, v) in vpnsmgr::pages::default_policy().as_object().unwrap() {
+    for (k, v) in vpnsmgr_core::pages::default_policy().as_object().unwrap() {
         user[k] = v.clone();
     }
     call(&c, "CreateUser", &user).await.unwrap();
@@ -258,7 +258,7 @@ async fn every_page_loads_and_saves() {
     let mut checked = 0;
 
     let caps: Vec<String> =
-        vpnsmgr::ops::rows(&call(&c, "GetCaps", &json!({})).await.unwrap(), "CapsList")
+        vpnsmgr_core::ops::rows(&call(&c, "GetCaps", &json!({})).await.unwrap(), "CapsList")
             .iter()
             .filter(|c| spec::get_u64(c, "CapsValue_u32") != 0)
             .map(|c| spec::get_str(c, "CapsName_str"))
@@ -292,7 +292,7 @@ async fn every_page_loads_and_saves() {
                         continue;
                     }
                 };
-                let rows = vpnsmgr::ops::rows(&r, p.rows);
+                let rows = vpnsmgr_core::ops::rows(&r, p.rows);
                 if r.get(p.rows).is_none() {
                     problems.push(format!("{name}: result has no {}", p.rows));
                 }
@@ -409,7 +409,7 @@ async fn every_page_loads_and_saves() {
                         continue;
                     }
                 };
-                let mut items = vpnsmgr::ops::rows(&r, p.array);
+                let mut items = vpnsmgr_core::ops::rows(&r, p.array);
                 // Edit each item through its form, as the page would.
                 for it in items.iter_mut() {
                     match resave(&p.item_form.fields, it) {
@@ -419,16 +419,16 @@ async fn every_page_loads_and_saves() {
                 }
                 let mut base = r.clone();
                 base["HubName_str"] = json!(HUB);
-                let v = vpnsmgr::ops::with_array(&base, p.array, &items);
+                let v = vpnsmgr_core::ops::with_array(&base, p.array, &items);
                 if let Err(e) = call(&c, p.set, &v).await {
                     problems.push(format!("{name}: {} unchanged failed: {e}", p.set));
                     continue;
                 }
-                let before = vpnsmgr::ops::rows(&r, p.array);
+                let before = vpnsmgr_core::ops::rows(&r, p.array);
                 let after = call(&c, p.get, &(p.params)(ctx, &Value::Null))
                     .await
                     .unwrap();
-                let after = vpnsmgr::ops::rows(&after, p.array);
+                let after = vpnsmgr_core::ops::rows(&after, p.array);
                 let strip = |v: &[Value]| -> Vec<Value> {
                     v.iter()
                         .map(|i| {
@@ -472,7 +472,7 @@ async fn every_page_loads_and_saves() {
                 let r = call(&c, p.method, &(p.params)(ctx, &Value::Null))
                     .await
                     .unwrap_or_default();
-                (&p.actions, vpnsmgr::ops::rows(&r, p.rows))
+                (&p.actions, vpnsmgr_core::ops::rows(&r, p.rows))
             }
             Page::Settings(p) => (&p.actions, vec![]),
             Page::Array(_) => continue,
@@ -497,9 +497,9 @@ async fn every_page_loads_and_saves() {
                 } => {
                     let p = params(ctx, &row);
                     let r = if *chunked {
-                        vpnsmgr::ops::read_chunked(&c, method, &p, bin_key).await
+                        vpnsmgr_core::ops::read_chunked(&c, method, &p, bin_key).await
                     } else {
-                        vpnsmgr::ops::read_bin(&c, method, &p, bin_key).await
+                        vpnsmgr_core::ops::read_bin(&c, method, &p, bin_key).await
                     };
                     match r {
                         Ok(b) if b.is_empty() => Err("empty file".to_string()),
@@ -575,7 +575,7 @@ async fn every_page_loads_and_saves() {
             let r = call(&c, p.method, &(p.params)(ctx, &Value::Null))
                 .await
                 .unwrap();
-            let rows = vpnsmgr::ops::rows(&r, p.rows);
+            let rows = vpnsmgr_core::ops::rows(&r, p.rows);
             let Some(row) = rows.first() else { continue };
             ran += 1;
             if let Err(e) = call(&c, method, &key(ctx, row)).await {
@@ -585,7 +585,7 @@ async fn every_page_loads_and_saves() {
             let r = call(&c, p.method, &(p.params)(ctx, &Value::Null))
                 .await
                 .unwrap();
-            if vpnsmgr::ops::rows(&r, p.rows).len() != rows.len() - 1 {
+            if vpnsmgr_core::ops::rows(&r, p.rows).len() != rows.len() - 1 {
                 problems.push(format!("{name} / {label}: the row is still there"));
             }
         }
@@ -623,7 +623,7 @@ async fn windows_bridge_and_tagged_vlan() {
     };
 
     // The bridge page's notice, from the server's own answer.
-    let bridges = vpnsmgr::pages::local_bridges();
+    let bridges = vpnsmgr_core::pages::local_bridges();
     let support = call(&c, "GetBridgeSupport", &json!({})).await.unwrap();
     println!("GetBridgeSupport: {support}");
     assert!(spec::get_bool(&support, "IsBridgeSupportedOs_bool"));
@@ -636,15 +636,15 @@ async fn windows_bridge_and_tagged_vlan() {
 
     // Adapters a bridge can use.
     let eth = call(&c, "EnumEthernet", &json!({})).await.unwrap();
-    let devices = vpnsmgr::ops::rows(&eth, "EthList");
+    let devices = vpnsmgr_core::ops::rows(&eth, "EthList");
     println!("EnumEthernet: {devices:?}");
 
     // Tagged VLAN: answered, not refused as on other systems.
-    let vlan_page = vpnsmgr::pages::tagged_vlan();
+    let vlan_page = vpnsmgr_core::pages::tagged_vlan();
     let vlan = call(&c, "EnumEthVLan", &json!({}))
         .await
         .expect("a Windows server answers EnumEthVLan");
-    let rows = vpnsmgr::ops::rows(&vlan, vlan_page.rows);
+    let rows = vpnsmgr_core::ops::rows(&vlan, vlan_page.rows);
     println!("EnumEthVLan: {rows:?}");
     for row in &rows {
         for col in &vlan_page.columns {
@@ -693,7 +693,7 @@ async fn windows_bridge_and_tagged_vlan() {
         );
         call(&c, "AddLocalBridge", &add).await.unwrap();
         let list = call(&c, "EnumLocalBridge", &json!({})).await.unwrap();
-        let rows = vpnsmgr::ops::rows(&list, bridges.rows);
+        let rows = vpnsmgr_core::ops::rows(&list, bridges.rows);
         println!("EnumLocalBridge: {rows:?}");
         let row = rows
             .iter()

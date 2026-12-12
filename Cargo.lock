@@ -7903,11 +7903,37 @@ name = "vpnsmgr"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "cryptoki",
+ "directories",
+ "gpui-kit",
+ "serde_json",
+ "softether-api",
+ "tempfile",
+ "tokio",
+ "uuid",
+ "vpnsmgr-core",
+ "winresource",
+]
+
+[[package]]
+name = "vpnsmgr-cli"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "softether-api",
+ "tokio",
+ "vpnsmgr-core",
+]
+
+[[package]]
+name = "vpnsmgr-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
  "chrono",
  "cryptoki",
  "directories",
  "flate2",
- "gpui-kit",
  "keyring",
  "p12-keystore",
  "pkcs8",
@@ -7925,7 +7951,6 @@ dependencies = [
  "tokio",
  "toml 0.8.23",
  "uuid",
- "winresource",
  "x509-parser 0.17.0",
 ]
 
