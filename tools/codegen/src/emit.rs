@@ -95,3 +95,45 @@ pub fn emit_methods(methods: &[Method]) -> String {
     o.push_str("}\n");
     o
 }
+
+/// Emits `schema.rs`: field and method tables for runtime introspection.
+pub fn emit_schema(model: &Model, methods: &[Method]) -> String {
+    let mut o = String::from(
+        "/// One JSON field of a type.\n#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub struct FieldSchema {\n    pub json: &'static str,\n    /// Rust type as written in `types.rs`, e.g. `u32`, `Vec<EnumHubItem>`.\n    pub ty: &'static str,\n}\n\n\
+         /// A generated type and its JSON fields.\n#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub struct TypeSchema {\n    pub name: &'static str,\n    pub fields: &'static [FieldSchema],\n}\n\n\
+         /// An RPC method with its parameter and result types.\n#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub struct MethodSchema {\n    pub name: &'static str,\n    pub param: Option<&'static str>,\n    pub result: &'static str,\n}\n\n",
+    );
+    o.push_str("pub const TYPES: &[TypeSchema] = &[\n");
+    for c in &model.classes {
+        let fields: Vec<String> = c
+            .fields
+            .iter()
+            .map(|f| {
+                format!(
+                    "FieldSchema {{ json: \"{}\", ty: \"{}\" }}",
+                    f.json_name, f.rust_type
+                )
+            })
+            .collect();
+        let _ = writeln!(
+            o,
+            "    TypeSchema {{ name: \"{}\", fields: &[{}] }},",
+            c.rust_name,
+            fields.join(", ")
+        );
+    }
+    o.push_str("];\n\npub const METHODS: &[MethodSchema] = &[\n");
+    for m in methods {
+        let param = match &m.param {
+            Some(p) => format!("Some(\"{p}\")"),
+            None => "None".into(),
+        };
+        let _ = writeln!(
+            o,
+            "    MethodSchema {{ name: \"{}\", param: {param}, result: \"{}\" }},",
+            m.method, m.ret
+        );
+    }
+    o.push_str("];\n");
+    o
+}

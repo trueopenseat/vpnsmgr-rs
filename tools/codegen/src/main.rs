@@ -29,6 +29,7 @@ fn main() {
     for (name, body) in [
         ("types.rs", emit::emit_types(&model)),
         ("methods.rs", emit::emit_methods(&methods)),
+        ("schema.rs", emit::emit_schema(&model, &methods)),
     ] {
         let path = out.join(name);
         std::fs::write(&path, format!("{header}{body}")).unwrap();

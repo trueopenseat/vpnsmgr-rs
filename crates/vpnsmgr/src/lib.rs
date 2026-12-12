@@ -7,3 +7,4 @@ pub mod messages;
 pub mod runtime;
 pub mod secrets;
 pub mod session;
+pub mod spec;

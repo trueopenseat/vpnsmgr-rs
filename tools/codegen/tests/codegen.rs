@@ -1,4 +1,4 @@
-use codegen::emit::{emit_methods, emit_types};
+use codegen::emit::{emit_methods, emit_schema, emit_types};
 use codegen::parse::{parse_methods, parse_types, snake_case};
 
 const TYPES: &str = include_str!("fixtures/types.cs");
@@ -152,4 +152,16 @@ fn emits_compilable_shapes() {
     );
     assert!(methods.contains("pub async fn get_caps(&self) -> Result<Capslist, ApiError>"));
     assert!(methods.contains("self.call(\"GetCaps\", &Capslist::default()).await"));
+}
+
+#[test]
+fn emits_schema_tables() {
+    let schema = emit_schema(&parse_types(TYPES), &parse_methods(METHODS));
+    assert!(schema.contains(r#"TypeSchema { name: "EnumHub", fields: &[FieldSchema { json: "NumHub_u32", ty: "u32" }, FieldSchema { json: "HubList", ty: "Vec<EnumHubItem>" }] }"#), "{schema}");
+    assert!(schema.contains(
+        r#"MethodSchema { name: "EnumHub", param: Some("EnumHub"), result: "EnumHub" }"#
+    ));
+    assert!(
+        schema.contains(r#"MethodSchema { name: "GetCaps", param: None, result: "Capslist" }"#)
+    );
 }
