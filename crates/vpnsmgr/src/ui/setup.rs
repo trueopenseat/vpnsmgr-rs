@@ -13,13 +13,15 @@ use std::rc::Rc;
 
 pub fn open(env: &Env, bridge: bool, window: &mut Window, cx: &mut App) {
     let form = cx.new(|cx| {
-        FormView::new(
+        let mut f = FormView::new(
             setup::fields(bridge),
             setup::defaults(bridge),
             false,
             window,
             cx,
-        )
+        );
+        f.load_lookups(&env.client, &env.ctx, window, cx);
+        f
     });
     let (h_cancel, env_ok, form_ok) = (env.host.clone(), env.clone(), form.clone());
     env.host.update(cx, |m, cx| {

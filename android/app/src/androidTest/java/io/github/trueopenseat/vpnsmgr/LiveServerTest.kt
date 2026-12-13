@@ -146,7 +146,10 @@ class LiveServerTest {
         screenshot("05-hub-choices")
         rule.onNodeWithTag("pick-L2TP_DefaultHub_str-DEFAULT").performClick()
         rule.waitUntilDoesNotExist(hasTestTag("pick-L2TP_DefaultHub_str-DEFAULT"), wait)
-        pressBack()
+        // The first back may only close the keyboard.
+        repeat(3) {
+            if (rule.onAllNodes(hasTestTag("pages")).fetchSemanticsNodes().isEmpty()) pressBack()
+        }
         rule.waitUntilExactlyOneExists(hasTestTag("pages"), wait)
         rule.onNodeWithTag("pages").performScrollToNode(hasTestTag("page-Hubs"))
 

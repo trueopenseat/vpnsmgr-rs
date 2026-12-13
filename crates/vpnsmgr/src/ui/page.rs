@@ -209,10 +209,17 @@ impl PageView {
                     let v = v.clone();
                     let window = self.window;
                     let weak = cx.weak_entity();
+                    let (client, ctx) = (self.env.client.clone(), self.env.ctx.clone());
                     // Building inputs needs a window.
                     cx.defer(move |cx| {
                         let _ = window.update(cx, |_, window, cx| {
-                            let form = cx.new(|cx| FormView::new(fields, v, editing, window, cx));
+                            let form = cx.new(|cx| {
+                                let mut f = FormView::new(fields, v, editing, window, cx);
+                                if editing {
+                                    f.load_lookups(&client, &ctx, window, cx);
+                                }
+                                f
+                            });
                             let _ = weak.update(cx, |p, cx| {
                                 p.form = Some(form);
                                 cx.notify();
@@ -503,7 +510,11 @@ impl PageView {
         let base = p.new_item.clone();
         let env = self.env.clone();
         let hub = self.env.ctx.hub().to_string();
-        let form = cx.new(|cx| FormView::new(fields, base, false, window, cx));
+        let form = cx.new(|cx| {
+            let mut f = FormView::new(fields, base, false, window, cx);
+            f.load_lookups(&env.client, &env.ctx, window, cx);
+            f
+        });
         let host = env.host.clone();
         let (h1, f2) = (host.clone(), form.clone());
         host.update(cx, |m, cx| {
