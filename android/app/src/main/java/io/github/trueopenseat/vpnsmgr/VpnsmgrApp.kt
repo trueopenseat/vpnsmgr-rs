@@ -12,5 +12,5 @@ class VpnsmgrApp : Application() {
     val manager: Manager by lazy {
         Manager(java.io.File(filesDir, "servers.toml").path, KeystoreSecrets(this))
     }
-    val state: AppState by lazy { AppState(manager, MainScope()) }
+    val state: AppState by lazy { AppState(manager, MainScope()).also { it.theme = Theme.load(this) } }
 }

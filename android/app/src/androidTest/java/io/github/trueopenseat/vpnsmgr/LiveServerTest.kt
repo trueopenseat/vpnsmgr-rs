@@ -4,9 +4,11 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -95,6 +97,21 @@ class LiveServerTest {
         rule.waitUntilExactlyOneExists(hasTestTag("server-live"), wait)
         screenshot("02-servers")
 
+        // Dark colours, chosen in the app, then back to the phone's.
+        fun pickTheme(t: Theme) {
+            rule.onNodeWithContentDescription("More").performClick()
+            rule.waitUntilExactlyOneExists(hasTestTag("menu-theme"), wait)
+            rule.onNodeWithTag("menu-theme").performClick()
+            rule.waitUntilExactlyOneExists(hasTestTag("theme-${t.name}"), wait)
+            rule.onNodeWithTag("theme-${t.name}").performClick()
+            rule.onNodeWithText("Close").performClick()
+            rule.waitUntilDoesNotExist(hasTestTag("theme-${t.name}"), wait)
+            assertTrue(rule.activity.application.let { (it as VpnsmgrApp).state.theme } == t)
+        }
+        pickTheme(Theme.Dark)
+        screenshot("02-servers-dark")
+        pickTheme(Theme.System)
+
         // Connect: the password, then the new certificate.
         rule.onNodeWithTag("server-live").performClick()
         rule.waitUntilExactlyOneExists(hasTestTag("field-password"), wait)
@@ -119,21 +136,33 @@ class LiveServerTest {
         assertAboveNavigationBar("save")
         pressBack()
         rule.waitUntilExactlyOneExists(hasTestTag("pages"), wait)
+
+        // A field with the server's virtual hubs to choose from.
+        rule.onNodeWithTag("pages").performScrollToNode(hasTestTag("page-IPsec / L2TP"))
+        rule.onNodeWithTag("page-IPsec / L2TP").performClick()
+        rule.waitUntilExactlyOneExists(hasTestTag("field-L2TP_DefaultHub_str"), wait)
+        rule.onNodeWithTag("field-L2TP_DefaultHub_str").performScrollTo().performClick()
+        rule.waitUntilExactlyOneExists(hasTestTag("pick-L2TP_DefaultHub_str-DEFAULT"), wait)
+        screenshot("05-hub-choices")
+        rule.onNodeWithTag("pick-L2TP_DefaultHub_str-DEFAULT").performClick()
+        rule.waitUntilDoesNotExist(hasTestTag("pick-L2TP_DefaultHub_str-DEFAULT"), wait)
+        pressBack()
+        rule.waitUntilExactlyOneExists(hasTestTag("pages"), wait)
         rule.onNodeWithTag("pages").performScrollToNode(hasTestTag("page-Hubs"))
 
         // A virtual hub, created and deleted.
         rule.onNodeWithTag("page-Hubs").performClick()
         rule.waitUntilExactlyOneExists(hasTestTag("action-Create"), wait)
-        screenshot("05-hubs")
+        screenshot("06-hubs")
         rule.onNodeWithTag("action-Create").performClick()
         rule.waitUntilExactlyOneExists(hasTestTag("field-HubName_str"), wait)
-        screenshot("06-hub-form")
+        screenshot("07-hub-form")
         typeInto("field-HubName_str", hub)
         rule.onNodeWithTag("form-ok").performClick()
         rule.waitUntilExactlyOneExists(hasTestTag("row-$hub"), wait)
         rule.onNodeWithTag("row-$hub").performClick()
         rule.waitUntilExactlyOneExists(hasTestTag("row-action-Delete"), wait)
-        screenshot("07-row-actions")
+        screenshot("08-row-actions")
         // Back closes the sheet; the row is still there.
         pressBack()
         rule.waitUntilDoesNotExist(hasTestTag("row-action-Delete"), wait)
@@ -141,7 +170,7 @@ class LiveServerTest {
         rule.waitUntilExactlyOneExists(hasTestTag("row-action-Delete"), wait)
         rule.onNodeWithTag("row-action-Delete").performClick()
         rule.waitUntilExactlyOneExists(hasTestTag("confirm-ok"), wait)
-        screenshot("08-confirm")
+        screenshot("09-confirm")
         rule.onNodeWithTag("confirm-ok").performClick()
         rule.waitUntilDoesNotExist(hasTestTag("row-$hub"), wait)
     }

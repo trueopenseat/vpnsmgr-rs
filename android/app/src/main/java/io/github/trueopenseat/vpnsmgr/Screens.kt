@@ -76,6 +76,7 @@ fun ServersScreen(state: AppState) {
     var servers by remember { mutableStateOf(listOf<ServerItem>()) }
     LaunchedEffect(state.serversVersion) { state.load({ it.servers() }) { servers = it } }
     var menu by remember { mutableStateOf(false) }
+    var themeDialog by remember { mutableStateOf(false) }
     Frame(state, "VPN Server Manager", actions = {
         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -83,10 +84,30 @@ fun ServersScreen(state: AppState) {
                 menu = false
                 state.run { it.certgen() }
             })
+            DropdownMenuItem(
+                text = { Text("Theme…") },
+                leadingIcon = { Icon(state.theme.icon, null) },
+                onClick = {
+                    menu = false
+                    themeDialog = true
+                },
+                modifier = Modifier.testTag("menu-theme"),
+            )
             DropdownMenuItem(text = { Text("About") }, leadingIcon = { Icon(infoIcon, null) }, onClick = {
                 menu = false
                 state.push(Screen.About)
             })
+        }
+        if (themeDialog) {
+            val context = LocalContext.current
+            ThemeDialog(
+                current = state.theme,
+                onPick = {
+                    state.theme = it
+                    Theme.save(context, it)
+                },
+                onDismiss = { themeDialog = false },
+            )
         }
     }) { mod ->
         Scaffold(

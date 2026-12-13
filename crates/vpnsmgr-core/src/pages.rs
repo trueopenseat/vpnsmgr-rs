@@ -752,7 +752,9 @@ pub fn l3_interfaces() -> ListPage {
             form: form(
                 "Add virtual interface",
                 vec![
-                    Field::text("HubName_str", "Virtual hub").required(),
+                    Field::text("HubName_str", "Virtual hub")
+                        .required()
+                        .lookup(&[crate::spec::HUBS]),
                     Field::ipv4("IpAddress_ip", "IP address").required(),
                     Field::ipv4("SubnetMask_ip", "Subnet mask").required(),
                 ],
@@ -832,7 +834,9 @@ pub fn etherip_ids() -> ListPage {
                 "Add EtherIP / L2TPv3 client",
                 vec![
                     Field::text("Id_str", "ISAKMP phase 1 ID").required(),
-                    Field::text("HubName_str", "Virtual hub").required(),
+                    Field::text("HubName_str", "Virtual hub")
+                        .required()
+                        .lookup(&[crate::spec::HUBS]),
                     Field::text("UserName_str", "User name").required(),
                     Field::password("Password_str", "Password").required(),
                 ],
@@ -852,7 +856,9 @@ pub fn etherip_ids() -> ListPage {
                     Field::text("Id_str", "ISAKMP phase 1 ID")
                         .required()
                         .create_only(),
-                    Field::text("HubName_str", "Virtual hub").required(),
+                    Field::text("HubName_str", "Virtual hub")
+                        .required()
+                        .lookup(&[crate::spec::HUBS]),
                     Field::text("UserName_str", "User name").required(),
                     Field::password("Password_str", "Password").required(),
                 ],
@@ -1281,7 +1287,8 @@ pub fn ipsec() -> SettingsPage {
         Field::password("IPsec_Secret_str", "IPsec pre-shared key").help(
             "Leave empty to keep the current key. Up to 9 characters for best compatibility.",
         ),
-        Field::text("L2TP_DefaultHub_str", "Default virtual hub for L2TP"),
+        Field::text("L2TP_DefaultHub_str", "Default virtual hub for L2TP")
+            .lookup(&[crate::spec::HUBS]),
     ];
     p
 }

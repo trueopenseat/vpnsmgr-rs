@@ -38,6 +38,8 @@ struct PageState {
     dirty: bool,
     notice: Option<NoticeView>,
     error: Option<String>,
+    /// Server-provided choices for a settings page's text fields.
+    picks: HashMap<usize, Vec<Pick>>,
 }
 
 #[derive(Clone)]
@@ -294,6 +296,38 @@ fn form_view(pf: &PendingForm, errors: &[(usize, String)]) -> FormView {
         fields,
         error: pf.error.clone(),
     }
+}
+
+/// The lists offered next to text fields (users, groups, hubs, adapters).
+/// A list the server refuses is left out.
+async fn load_picks(
+    client: &softether_api::Client,
+    ctx: &Ctx,
+    fields: &[spec::Field],
+    editing: bool,
+) -> HashMap<usize, Vec<Pick>> {
+    let params = ctx.hub_params(json!({}));
+    let mut picks = HashMap::new();
+    for (i, f) in fields.iter().enumerate() {
+        let editable = !(editing && f.create_only);
+        if f.lookup.is_empty() || !editable || f.kind != spec::FieldKind::Text {
+            continue;
+        }
+        let mut items = vec![];
+        for l in f.lookup {
+            if let Ok(r) = ops::call(client, l.method, &params).await {
+                items.extend(
+                    spec::lookup_items(l, &r)
+                        .into_iter()
+                        .map(|(label, value)| Pick { label, value }),
+                );
+            }
+        }
+        if !items.is_empty() {
+            picks.insert(i, items);
+        }
+    }
+    picks
 }
 
 fn plain_form(
@@ -728,6 +762,7 @@ impl Model {
             dirty: false,
             notice: None,
             error: None,
+            picks: HashMap::new(),
         })
     }
 
@@ -751,6 +786,14 @@ impl Model {
         let st = self.pages.get(&page)?;
         let client = self.client(st.server)?;
         let ctx = st.ctx.clone();
+        // Choices for settings fields are read once per page.
+        let picks = match st.page.as_ref()? {
+            Page::Settings(p) if p.set.is_some() && st.picks.is_empty() => {
+                Some(load_picks(&client, &ctx, &p.fields, true).await)
+            }
+            _ => None,
+        };
+        let st = self.pages.get(&page)?;
         let (result, notice) = match st.page.as_ref()? {
             Page::List(p) => {
                 let r = ops::call(&client, p.method, &(p.params)(&ctx, &Value::Null)).await;
@@ -813,6 +856,9 @@ impl Model {
             Err(e) => st.error = Some(e),
         }
         st.notice = notice;
+        if let Some(picks) = picks {
+            st.picks = picks;
+        }
         self.page_view(page)
     }
 
@@ -854,13 +900,14 @@ impl Model {
                 };
                 view.live = p.live && p.set.is_none();
                 if !st.base.is_null() {
-                    let pf = plain_form(
+                    let mut pf = plain_form(
                         p.title,
                         "Save",
                         p.fields.clone(),
                         st.base.clone(),
                         p.set.is_some(),
                     );
+                    pf.picks = st.picks.clone();
                     view.form = Some(form_view(&pf, &[]));
                 }
             }
@@ -1103,26 +1150,7 @@ impl Model {
         client: &softether_api::Client,
         ctx: &Ctx,
     ) -> Step {
-        let params = ctx.hub_params(json!({}));
-        for (i, f) in pf.fields.iter().enumerate() {
-            let editable = !(pf.editing && f.create_only);
-            if f.lookup.is_empty() || !editable || f.kind != spec::FieldKind::Text {
-                continue;
-            }
-            let mut items = vec![];
-            for l in f.lookup {
-                if let Ok(r) = ops::call(client, l.method, &params).await {
-                    items.extend(
-                        spec::lookup_items(l, &r)
-                            .into_iter()
-                            .map(|(label, value)| Pick { label, value }),
-                    );
-                }
-            }
-            if !items.is_empty() {
-                pf.picks.insert(i, items);
-            }
-        }
+        pf.picks = load_picks(client, ctx, &pf.fields, pf.editing).await;
         self.show_form(pf, then)
     }
 
@@ -1522,6 +1550,7 @@ impl Model {
         }
         let inputs: Vec<Input> = values.into_iter().map(to_input).collect();
         let mut pf = plain_form(p.title, "Save", p.fields.clone(), st.base.clone(), true);
+        pf.picks = st.picks.clone();
         pf.inputs = Some(inputs.clone());
         let value = match spec::apply(&p.fields, &st.base, &inputs, true) {
             Ok(v) => spec::merge(v, &(p.params)(&st.ctx, &Value::Null)),
@@ -1643,7 +1672,11 @@ impl Model {
                     p.new_item.clone(),
                     false,
                 );
-                self.show_form(pf, Then::AddNow { page, method, key })
+                let Some(client) = self.client(server) else {
+                    return failed("Not connected.");
+                };
+                self.show_form_with_picks(pf, Then::AddNow { page, method, key }, &client, &ctx)
+                    .await
             }
             ItemOp::DeleteNow => {
                 let Some((method, id)) = p.delete_now else {
@@ -1750,6 +1783,7 @@ impl Model {
                 dirty: false,
                 notice: None,
                 error: None,
+                picks: HashMap::new(),
             }),
         };
         let mut error = None;
@@ -2122,6 +2156,31 @@ mod tests {
         assert!(!methods(&calls).contains(&"CreateHub".to_string()));
         // And the form can still be sent.
         assert!(matches!(m.submit(texts(&form)).await, Step::Confirm { .. }));
+    }
+
+    #[tokio::test]
+    async fn a_settings_page_offers_the_servers_hubs() {
+        let caps = json!({"CapsList": [{"CapsName_str": "b_support_ipsec", "CapsValue_u32": 1}]});
+        let hubs = json!({"HubList": [{"HubName_str": "VPN"}, {"HubName_str": "DEFAULT"}]});
+        let ipsec = json!({"L2TP_Raw_bool": false, "L2TP_IPsec_bool": true, "EtherIP_IPsec_bool": false,
+            "IPsec_Secret_str": "vpn", "L2TP_DefaultHub_str": "DEFAULT"});
+        let (mut m, id, _, _d) = connected(vec![
+            ("GetCaps", caps),
+            ("EnumHub", hubs),
+            ("GetIPsecServices", ipsec),
+        ])
+        .await;
+        let ix = page_index(&m, &id, ScopeKind::Server, "IPsec / L2TP");
+        let page = m.open_page(&id, ScopeKind::Server, ix);
+        let view = m.load_page(page).await.unwrap();
+        let form = view.form.expect("a settings form");
+        let hub = form
+            .fields
+            .iter()
+            .find(|f| f.key == "L2TP_DefaultHub_str")
+            .unwrap();
+        let names: Vec<_> = hub.picks.iter().map(|p| p.value.as_str()).collect();
+        assert_eq!(names, ["DEFAULT", "VPN"]);
     }
 
     #[tokio::test]

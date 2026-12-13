@@ -30,7 +30,12 @@ pub struct Step {
 pub fn fields(bridge: bool) -> Vec<Field> {
     let mut f = vec![Field::choice("mode", "Set this server up as", MODES)];
     if !bridge {
-        f.push(Field::text("hub", "Virtual hub").required());
+        f.push(
+            Field::text("hub", "Virtual hub")
+                .required()
+                .lookup(&[crate::spec::HUBS])
+                .help("A new name creates the hub; an existing one is set up."),
+        );
         f.push(
             Field::bool("delete_others", "Delete every other virtual hub")
                 .help("Starts from a clean server. The deleted hubs' users and settings are lost."),
@@ -47,6 +52,7 @@ pub fn fields(bridge: bool) -> Vec<Field> {
         )
         .help("For remote access without a bridge: clients get addresses from the hub."),
         Field::text("bridge_nic", "Bridge to network adapter")
+            .lookup(&[crate::spec::ADAPTERS])
             .help("Name of a physical adapter, as Local bridges lists it. Leave empty for none."),
         Field::section("Center server (edge only)"),
         Field::text("center_host", "Host name or IP address"),

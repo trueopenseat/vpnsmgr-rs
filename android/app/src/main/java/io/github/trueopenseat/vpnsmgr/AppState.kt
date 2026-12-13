@@ -59,6 +59,8 @@ class AppState(val m: Manager, private val scope: CoroutineScope) {
     val toSave = mutableStateListOf<FileOut>()
     /** Bumped to make the server list read again. */
     var serversVersion by mutableStateOf(0)
+    /** Light, dark or as the phone is; saved by whoever changes it. */
+    var theme by mutableStateOf(Theme.System)
     /** A newer server build, by server id. */
     val updates = mutableStateOf(mapOf<String, uniffi.vpnsmgr_mobile.UpdateView>())
 

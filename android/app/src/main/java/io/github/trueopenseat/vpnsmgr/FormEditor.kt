@@ -8,15 +8,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
@@ -145,7 +141,42 @@ private fun FieldEditor(f: FieldView, value: InputValue, files: FilePicker, set:
                 is FieldKind.Ipv4, is FieldKind.Ip, is FieldKind.Ipv6 -> KeyboardType.Uri
                 else -> KeyboardType.Text
             }
-            var menu by remember { mutableStateOf(false) }
+            if (f.picks.isNotEmpty() && f.editable) {
+                // An editable combo box: tap to list the server's choices,
+                // type to filter them, or type a new name.
+                var open by remember { mutableStateOf(false) }
+                val typed = text(value)
+                val matching = f.picks.filter {
+                    typed.isEmpty() || it.label.contains(typed, true) || it.value.contains(typed, true)
+                }
+                val shown = if (matching.isEmpty() || f.picks.any { it.value == typed }) f.picks else matching
+                ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }) {
+                    OutlinedTextField(
+                        value = typed,
+                        onValueChange = { set(InputValue.Text(it)); open = true },
+                        label = { Text(label) },
+                        supportingText = support,
+                        isError = f.error != null,
+                        singleLine = true,
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
+                        modifier = tag.menuAnchor(MenuAnchorType.PrimaryEditable),
+                    )
+                    ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        shown.forEach { p ->
+                            DropdownMenuItem(
+                                text = { Text(p.label) },
+                                onClick = {
+                                    set(InputValue.Text(p.value))
+                                    open = false
+                                },
+                                contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
+                                modifier = Modifier.testTag("pick-${f.key}-${p.value}"),
+                            )
+                        }
+                    }
+                }
+                return
+            }
             OutlinedTextField(
                 value = text(value),
                 onValueChange = { set(InputValue.Text(it)) },
@@ -158,19 +189,6 @@ private fun FieldEditor(f: FieldView, value: InputValue, files: FilePicker, set:
                 keyboardOptions = KeyboardOptions(keyboardType = keyboard),
                 visualTransformation = if (k is FieldKind.Password) PasswordVisualTransformation() else
                     androidx.compose.ui.text.input.VisualTransformation.None,
-                trailingIcon = if (f.picks.isNotEmpty() && f.editable) {
-                    {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.ArrowDropDown, "Choose") }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            f.picks.forEach { p ->
-                                DropdownMenuItem(text = { Text(p.label) }, onClick = {
-                                    set(InputValue.Text(p.value))
-                                    menu = false
-                                })
-                            }
-                        }
-                    }
-                } else null,
                 modifier = tag,
             )
         }
