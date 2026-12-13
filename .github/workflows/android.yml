@@ -78,7 +78,17 @@ jobs:
           target: default
           disable-animations: true
           working-directory: android
-          script: ./gradlew connectedDebugAndroidTest -PrustTargets=x86_64 -Pandroid.testInstrumentationRunnerArguments.password=livepw -Pandroid.testInstrumentationRunnerArguments.port=5566
+          # Kept installed after the run so the test's screenshots can be pulled.
+          script: |
+            ./gradlew connectedDebugAndroidTest -PrustTargets=x86_64 -Pandroid.testInstrumentationRunnerArguments.password=livepw -Pandroid.testInstrumentationRunnerArguments.port=5566 -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true || touch ../test-failed
+            adb pull /sdcard/Android/data/io.github.trueopenseat.vpnsmgr/files/screens ../screens || true
+            test ! -e ../test-failed
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screenshots
+          path: screens/
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

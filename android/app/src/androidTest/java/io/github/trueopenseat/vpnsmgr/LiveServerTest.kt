@@ -7,6 +7,13 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import android.graphics.Bitmap
+import android.view.KeyEvent
+import org.junit.Assert.assertTrue
+import java.io.File
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -38,12 +45,45 @@ class LiveServerTest {
         rule.onNodeWithTag(tag).performTextInput(text)
     }
 
+    /** Saved for CI to upload: what the screens look like on the emulator. */
+    private fun screenshot(name: String) {
+        rule.waitForIdle()
+        Thread.sleep(500)
+        val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
+        val dir = File(rule.activity.getExternalFilesDir(null), "screens").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** The whole button is above the navigation bar, so it can be tapped. */
+    private fun assertAboveNavigationBar(tag: String) {
+        rule.waitForIdle()
+        val decor = rule.activity.window.decorView
+        val nav = ViewCompat.getRootWindowInsets(decor)
+            ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+        val bottom = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow.bottom
+        assertTrue("$tag ends at $bottom, under the navigation bar (${decor.height - nav})", bottom <= decor.height - nav + 1)
+    }
+
+    private fun pressBack() {
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        rule.waitForIdle()
+    }
+
     @Test
     fun managesALiveServer() {
         val password = args.getString("password")
         assumeTrue("no -Pandroid.testInstrumentationRunnerArguments.password", password != null)
         val port = args.getString("port") ?: "5555"
         val hub = "LIVEANDROID"
+
+        // A form: its buttons fully visible, and back closes it.
+        rule.onNodeWithTag("add-server").performClick()
+        rule.waitUntilExactlyOneExists(hasTestTag("field-name"), wait)
+        screenshot("01-server-form")
+        assertAboveNavigationBar("form-ok")
+        assertAboveNavigationBar("form-cancel")
+        pressBack()
+        rule.waitUntilDoesNotExist(hasTestTag("field-name"), wait)
 
         // Add the server.
         rule.onNodeWithTag("add-server").performClick()
@@ -53,6 +93,7 @@ class LiveServerTest {
         typeInto("field-port", port)
         rule.onNodeWithTag("form-ok").performClick()
         rule.waitUntilExactlyOneExists(hasTestTag("server-live"), wait)
+        screenshot("02-servers")
 
         // Connect: the password, then the new certificate.
         rule.onNodeWithTag("server-live").performClick()
@@ -68,19 +109,39 @@ class LiveServerTest {
         rule.onAllNodes(hasText("Not now")).fetchSemanticsNodes().firstOrNull()?.let {
             rule.onNodeWithText("Not now").performClick()
         }
+        screenshot("03-server")
+
+        // A settings page: Save pinned above the navigation bar; back returns.
+        rule.onNodeWithTag("pages").performScrollToNode(hasTestTag("page-Keep-alive"))
+        rule.onNodeWithTag("page-Keep-alive").performClick()
+        rule.waitUntilExactlyOneExists(hasTestTag("save"), wait)
+        screenshot("04-settings")
+        assertAboveNavigationBar("save")
+        pressBack()
+        rule.waitUntilExactlyOneExists(hasTestTag("pages"), wait)
+        rule.onNodeWithTag("pages").performScrollToNode(hasTestTag("page-Hubs"))
 
         // A virtual hub, created and deleted.
         rule.onNodeWithTag("page-Hubs").performClick()
         rule.waitUntilExactlyOneExists(hasTestTag("action-Create"), wait)
+        screenshot("05-hubs")
         rule.onNodeWithTag("action-Create").performClick()
         rule.waitUntilExactlyOneExists(hasTestTag("field-HubName_str"), wait)
+        screenshot("06-hub-form")
         typeInto("field-HubName_str", hub)
         rule.onNodeWithTag("form-ok").performClick()
         rule.waitUntilExactlyOneExists(hasTestTag("row-$hub"), wait)
         rule.onNodeWithTag("row-$hub").performClick()
         rule.waitUntilExactlyOneExists(hasTestTag("row-action-Delete"), wait)
+        screenshot("07-row-actions")
+        // Back closes the sheet; the row is still there.
+        pressBack()
+        rule.waitUntilDoesNotExist(hasTestTag("row-action-Delete"), wait)
+        rule.onNodeWithTag("row-$hub").performClick()
+        rule.waitUntilExactlyOneExists(hasTestTag("row-action-Delete"), wait)
         rule.onNodeWithTag("row-action-Delete").performClick()
         rule.waitUntilExactlyOneExists(hasTestTag("confirm-ok"), wait)
+        screenshot("08-confirm")
         rule.onNodeWithTag("confirm-ok").performClick()
         rule.waitUntilDoesNotExist(hasTestTag("row-$hub"), wait)
     }

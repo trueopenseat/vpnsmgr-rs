@@ -1,6 +1,14 @@
 package io.github.trueopenseat.vpnsmgr
 
 import android.content.Intent
+import androidx.compose.material3.Surface
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -34,11 +41,9 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -73,11 +78,11 @@ fun ServersScreen(state: AppState) {
     Frame(state, "VPN Server Manager", actions = {
         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("Create certificate…") }, onClick = {
+            DropdownMenuItem(text = { Text("Create certificate…") }, leadingIcon = { Icon(actionIcon("certificate"), null) }, onClick = {
                 menu = false
                 state.run { it.certgen() }
             })
-            DropdownMenuItem(text = { Text("About") }, onClick = {
+            DropdownMenuItem(text = { Text("About") }, leadingIcon = { Icon(infoIcon, null) }, onClick = {
                 menu = false
                 state.push(Screen.About)
             })
@@ -102,6 +107,13 @@ fun ServersScreen(state: AppState) {
                 items(servers, key = { it.id }) { s ->
                     var itemMenu by remember { mutableStateOf(false) }
                     ListItem(
+                        leadingContent = {
+                            Icon(
+                                if (s.connected) connectedIcon else serverIcon,
+                                contentDescription = if (s.connected) "Connected" else null,
+                                tint = if (s.connected) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                            )
+                        },
                         headlineContent = { Text(s.name) },
                         supportingContent = {
                             val hub = s.hub?.let { " · hub $it" } ?: ""
@@ -110,17 +122,17 @@ fun ServersScreen(state: AppState) {
                         trailingContent = {
                             IconButton(onClick = { itemMenu = true }) { Icon(Icons.Default.MoreVert, "Server menu") }
                             DropdownMenu(expanded = itemMenu, onDismissRequest = { itemMenu = false }) {
-                                DropdownMenuItem(text = { Text("Edit…") }, onClick = {
+                                DropdownMenuItem(text = { Text("Edit…") }, leadingIcon = { Icon(actionIcon("edit"), null) }, onClick = {
                                     itemMenu = false
                                     state.run { it.editServer(s.id) }
                                 })
                                 if (s.connected) {
-                                    DropdownMenuItem(text = { Text("Disconnect") }, onClick = {
+                                    DropdownMenuItem(text = { Text("Disconnect") }, leadingIcon = { Icon(actionIcon("disconnect"), null) }, onClick = {
                                         itemMenu = false
                                         state.load({ it.disconnect(s.id) }) { state.serversVersion++ }
                                     })
                                 }
-                                DropdownMenuItem(text = { Text("Delete…") }, onClick = {
+                                DropdownMenuItem(text = { Text("Delete…") }, leadingIcon = { Icon(actionIcon("delete"), null) }, onClick = {
                                     itemMenu = false
                                     state.run { it.deleteServer(s.id) }
                                 })
@@ -186,25 +198,27 @@ fun ScopeScreen(state: AppState, scope: ScopeView, files: FilePicker) {
     val update = state.updates.value[scope.server]
     val context = LocalContext.current
     Frame(state, scope.title) { mod ->
-        LazyColumn(mod) {
+        LazyColumn(mod.testTag("pages")) {
             if (update != null && scope.dashboard) {
                 item {
                     Notice(update.text) {
-                        TextButton(onClick = {
+                        IconButtonText("Download", onClick = {
                             context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(update.url)))
-                        }) { Text("Download") }
-                        TextButton(onClick = {
+                        })
+                        IconButtonText("Don't show again", icon = actionIcon("close"), onClick = {
                             state.load({ it.dismissUpdate(scope.server, true) }) {
                                 state.updates.value = state.updates.value - scope.server
                             }
-                        }) { Text("Don't show again") }
+                        })
                     }
                 }
             }
             dash?.let { d -> item { Dashboard(state, scope, d, host) } }
             items(scope.pages, key = { it.index.toInt() }) { p ->
                 ListItem(
+                    leadingContent = { Icon(pageIcon(p.title), null) },
                     headlineContent = { Text(p.title) },
+                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
                     modifier = Modifier
                         .testTag("page-${p.title}")
                         .combinedClickableCompat { state.push(Screen.Page(scope, p)) },
@@ -228,12 +242,10 @@ private fun Dashboard(state: AppState, scope: ScopeView, d: DashboardView, host:
         PairsCard("Status", d.status)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (d.easySetup) {
-                Button(onClick = { state.run(host) { it.startSetup(scope.server) } }) { Text("Easy setup…") }
+                IconButtonFilled("Easy setup…", onClick = { state.run(host) { it.startSetup(scope.server) } })
             }
             d.commands.forEach { a ->
-                OutlinedButton(onClick = { state.run(host) { it.startAction(d.page, a.index, null, 0uL) } }) {
-                    Text(a.label)
-                }
+                IconButtonOutlined(a.label, onClick = { state.run(host) { it.startAction(d.page, a.index, null, 0uL) } })
             }
         }
     }
@@ -350,7 +362,43 @@ fun PageScreen(state: AppState, scope: ScopeView, entry: PageEntry, files: FileP
     }
     val context = LocalContext.current
     val v = view
-    Frame(state, entry.title, actions = {
+    val settingsValues = settingsForm?.let { rememberValues(it, serial) }
+    // Back first clears a chosen item, then leaves the page.
+    BackHandler(enabled = selected != null && v?.items != null) { selected = null }
+    val bottomBar: @Composable () -> Unit = {
+        val f = settingsForm
+        if (v != null && f != null && settingsValues != null &&
+            (v.kind == PageKind.SETTINGS || v.kind == PageKind.READ_ONLY) &&
+            (v.kind == PageKind.SETTINGS || v.actions.isNotEmpty())
+        ) {
+            Surface(tonalElevation = 3.dp) {
+                Column(Modifier.navigationBarsPadding()) {
+                    HorizontalDivider()
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (v.kind == PageKind.SETTINGS) {
+                            IconButtonFilled(
+                                "Save",
+                                onClick = { state.run(host) { it.saveSettings(id, settingsValues.toList()) } },
+                                enabled = !state.busy,
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("save"),
+                            )
+                        }
+                        v.actions.forEach { a ->
+                            IconButtonOutlined(
+                                a.label,
+                                onClick = { state.run(host) { it.startAction(id, a.index, null, 0uL) } },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Frame(state, entry.title, bottomBar = bottomBar, actions = {
         IconButton(onClick = { host.reload(true) }, modifier = Modifier.testTag("reload")) {
             Icon(Icons.Default.Refresh, "Reload")
         }
@@ -364,12 +412,12 @@ fun PageScreen(state: AppState, scope: ScopeView, entry: PageEntry, files: FileP
             v.notice?.let { n ->
                 Notice(n.text) {
                     if (n.linkLabel != null && n.linkUrl != null) {
-                        TextButton(onClick = {
+                        IconButtonText(n.linkLabel!!, icon = Icons.AutoMirrored.Filled.OpenInNew, onClick = {
                             context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(n.linkUrl)))
-                        }) { Text(n.linkLabel!!) }
+                        })
                     }
                     if (n.restart) {
-                        TextButton(onClick = { state.run(host) { it.restart(id) } }) { Text("Restart the service…") }
+                        IconButtonText("Restart the service…", onClick = { state.run(host) { it.restart(id) } })
                     }
                 }
             }
@@ -378,25 +426,7 @@ fun PageScreen(state: AppState, scope: ScopeView, entry: PageEntry, files: FileP
                     val f = settingsForm
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
                         v.description?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp)) }
-                        if (f != null) {
-                            val values = rememberValues(f, serial)
-                            FormEditor(f, values, files)
-                            Spacer(Modifier.padding(6.dp))
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (v.kind == PageKind.SETTINGS) {
-                                    Button(
-                                        onClick = { state.run(host) { it.saveSettings(id, values.toList()) } },
-                                        enabled = !state.busy,
-                                        modifier = Modifier.testTag("save"),
-                                    ) { Text("Save") }
-                                }
-                                v.actions.forEach { a ->
-                                    OutlinedButton(onClick = { state.run(host) { it.startAction(id, a.index, null, 0uL) } }) {
-                                        Text(a.label)
-                                    }
-                                }
-                            }
-                        }
+                        if (f != null) FormEditor(f, settingsValues!!, files)
                     }
                 }
                 PageKind.LIST, PageKind.ITEMS -> {
@@ -408,45 +438,47 @@ fun PageScreen(state: AppState, scope: ScopeView, entry: PageEntry, files: FileP
                         if (items != null) {
                             val row = selected?.toUInt()
                             if (items.canAddDelete) {
-                                OutlinedButton(onClick = { state.run(host) { it.item(id, ItemOp.ADD, null) } }) { Text("Add…") }
+                                IconButtonOutlined("Add…", onClick = { state.run(host) { it.item(id, ItemOp.ADD, null) } })
                             }
-                            Button(
+                            IconButtonFilled(
+                                "Save",
                                 onClick = { state.run(host) { it.saveItems(id) } },
                                 enabled = items.dirty && !state.busy,
                                 modifier = Modifier.testTag("save"),
-                            ) { Text("Save") }
+                            )
                             if (items.dirty) {
-                                TextButton(onClick = {
+                                IconButtonText("Discard", onClick = {
                                     state.load({ it.discardItems(id); it.loadPage(id) }) { loaded(it) }
-                                }) { Text("Discard") }
+                                })
                             }
                             if (items.addNow) {
-                                OutlinedButton(onClick = { state.run(host) { it.item(id, ItemOp.ADD_NOW, null) } }) { Text("Add rule now…") }
+                                IconButtonOutlined("Add rule now…", onClick = { state.run(host) { it.item(id, ItemOp.ADD_NOW, null) } })
                             }
                             if (row != null) {
-                                OutlinedButton(onClick = { state.run(host) { it.item(id, ItemOp.EDIT, row) } }) { Text("Edit…") }
+                                IconButtonOutlined("Edit…", onClick = { state.run(host) { it.item(id, ItemOp.EDIT, row) } })
                                 if (items.canAddDelete) {
-                                    OutlinedButton(onClick = { state.run(host) { it.item(id, ItemOp.DUPLICATE, row) } }) { Text("Duplicate") }
-                                    OutlinedButton(onClick = { state.run(host) { it.item(id, ItemOp.DELETE, row) } }) { Text("Delete") }
+                                    IconButtonOutlined("Duplicate", onClick = { state.run(host) { it.item(id, ItemOp.DUPLICATE, row) } })
+                                    IconButtonOutlined("Delete", onClick = { state.run(host) { it.item(id, ItemOp.DELETE, row) } })
                                 }
-                                OutlinedButton(onClick = {
+                                IconButtonOutlined("Up", onClick = {
                                     selected = (selected!! - 1).coerceAtLeast(0)
                                     state.run(host) { it.item(id, ItemOp.UP, row) }
-                                }) { Text("Up") }
-                                OutlinedButton(onClick = {
+                                })
+                                IconButtonOutlined("Down", onClick = {
                                     selected = (selected!! + 1).coerceAtMost(v.table.rows.size - 1)
                                     state.run(host) { it.item(id, ItemOp.DOWN, row) }
-                                }) { Text("Down") }
+                                })
                                 if (items.deleteNow) {
-                                    OutlinedButton(onClick = { state.run(host) { it.item(id, ItemOp.DELETE_NOW, row) } }) { Text("Delete rule now…") }
+                                    IconButtonOutlined("Delete rule now…", onClick = { state.run(host) { it.item(id, ItemOp.DELETE_NOW, row) } })
                                 }
                             }
                         } else {
                             v.actions.filter { !it.needsRow }.forEach { a ->
-                                OutlinedButton(
+                                IconButtonOutlined(
+                                    a.label,
                                     onClick = { state.run(host) { it.startAction(id, a.index, null, 0uL) } },
                                     modifier = Modifier.testTag("action-${a.label}"),
-                                ) { Text(a.label) }
+                                )
                             }
                         }
                     }
@@ -477,6 +509,7 @@ fun PageScreen(state: AppState, scope: ScopeView, entry: PageEntry, files: FileP
                 )
                 v?.actions?.filter { it.needsRow }?.forEach { a ->
                     ListItem(
+                        leadingContent = { Icon(actionIcon(a.label), null) },
                         headlineContent = { Text(a.label) },
                         modifier = Modifier.testTag("row-action-${a.label}").combinedClickableCompat {
                             sheet = false

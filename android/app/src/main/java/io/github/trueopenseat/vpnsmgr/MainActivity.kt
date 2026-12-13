@@ -44,6 +44,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.isSystemInDarkTheme
 
 class MainActivity : ComponentActivity() {
@@ -122,9 +127,11 @@ fun Frame(
     state: AppState,
     title: String,
     actions: @Composable () -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
     content: @Composable (Modifier) -> Unit,
 ) {
     Scaffold(
+        bottomBar = bottomBar,
         topBar = {
             TopAppBar(
                 title = { Text(title, maxLines = 1) },
@@ -145,60 +152,96 @@ fun Frame(
     ) { pad -> content(Modifier.padding(pad).fillMaxSize()) }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DialogHost(state: AppState, files: FilePicker) {
     when (val d = state.dialog) {
         null -> {}
         is Dialog.Confirm -> AlertDialog(
-            onDismissRequest = {},
+            // Back answers like the cancel button.
+            onDismissRequest = { if (!state.busy) state.run { it.answer(false) } },
             title = { Text(d.step.title) },
             text = { Text(d.step.text, modifier = Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
-                Button(
+                IconButtonFilled(
+                    label = d.step.okLabel,
                     onClick = { state.run { it.answer(true) } },
                     enabled = !state.busy,
+                    icon = if (d.step.dangerous) actionIcon("delete") else Icons.Default.Check,
                     colors = if (d.step.dangerous) ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
                     ) else ButtonDefaults.buttonColors(),
                     modifier = Modifier.testTag("confirm-ok"),
-                ) { Text(d.step.okLabel) }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { state.run { it.answer(false) } }, enabled = !state.busy) {
-                    Text(d.step.cancelLabel)
-                }
+                IconButtonText(
+                    label = d.step.cancelLabel,
+                    onClick = { state.run { it.answer(false) } },
+                    enabled = !state.busy,
+                    icon = Icons.Default.Close,
+                )
             },
         )
         is Dialog.Form -> {
             val values = rememberValues(d.form, d.serial)
+            val cancel = {
+                if (!state.busy) {
+                    state.load({ it.cancel() }) {}
+                    state.dialog = null
+                }
+            }
             androidx.compose.ui.window.Dialog(
-                onDismissRequest = {},
+                // Back (button or gesture) cancels the form.
+                onDismissRequest = cancel,
                 properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
             ) {
-                Surface(Modifier.fillMaxSize()) {
-                    Column(Modifier.fillMaxSize().imePadding()) {
-                        Text(d.form.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
-                        HorizontalDivider()
-                        Column(
-                            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
-                        ) { FormEditor(d.form, values, files) }
-                        HorizontalDivider()
-                        Row(
-                            Modifier.fillMaxWidth().padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.End),
-                        ) {
-                            if (state.busy) CircularProgressIndicator(Modifier.heightIn(max = 24.dp))
-                            TextButton(onClick = {
-                                state.load({ it.cancel() }) {}
-                                state.dialog = null
-                            }, enabled = !state.busy) { Text("Cancel") }
-                            Button(
-                                onClick = { state.run { it.submit(values.toList()) } },
-                                enabled = !state.busy,
-                                modifier = Modifier.testTag("form-ok"),
-                            ) { Text(d.form.okLabel) }
+                Scaffold(
+                    topBar = {
+                        TopAppBar(
+                            title = { Text(d.form.title, maxLines = 2) },
+                            navigationIcon = {
+                                IconButton(onClick = cancel, modifier = Modifier.testTag("form-close")) {
+                                    Icon(Icons.Default.Close, "Cancel")
+                                }
+                            },
+                            actions = {
+                                if (state.busy) CircularProgressIndicator(Modifier.padding(12.dp).heightIn(max = 24.dp))
+                            },
+                        )
+                    },
+                    bottomBar = {
+                        // Above the navigation bar and the keyboard, always fully visible.
+                        Surface(tonalElevation = 3.dp) {
+                            Column(Modifier.navigationBarsPadding().imePadding()) {
+                                HorizontalDivider()
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp, androidx.compose.ui.Alignment.End),
+                                ) {
+                                    IconButtonOutlined(
+                                        label = "Cancel",
+                                        onClick = cancel,
+                                        enabled = !state.busy,
+                                        icon = Icons.Default.Close,
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("form-cancel"),
+                                    )
+                                    IconButtonFilled(
+                                        label = d.form.okLabel,
+                                        onClick = { state.run { it.submit(values.toList()) } },
+                                        enabled = !state.busy,
+                                        icon = Icons.Default.Check,
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("form-ok"),
+                                    )
+                                }
+                            }
                         }
-                    }
+                    },
+                    contentWindowInsets = WindowInsets.statusBars,
+                ) { pad ->
+                    Column(
+                        Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                    ) { FormEditor(d.form, values, files) }
                 }
             }
         }
