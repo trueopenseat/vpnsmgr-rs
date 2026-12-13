@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -72,7 +74,7 @@ import uniffi.vpnsmgr_mobile.ServerItem
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ServersScreen(state: AppState) {
+fun ServersScreen(state: AppState, files: FilePicker) {
     var servers by remember { mutableStateOf(listOf<ServerItem>()) }
     LaunchedEffect(state.serversVersion) { state.load({ it.servers() }) { servers = it } }
     var menu by remember { mutableStateOf(false) }
@@ -84,6 +86,25 @@ fun ServersScreen(state: AppState) {
                 menu = false
                 state.run { it.certgen() }
             })
+            DropdownMenuItem(
+                text = { Text("Export servers…") },
+                leadingIcon = { Icon(Icons.Default.Upload, null) },
+                onClick = {
+                    menu = false
+                    state.run { it.exportServers() }
+                },
+                modifier = Modifier.testTag("menu-export"),
+            )
+            DropdownMenuItem(
+                text = { Text("Import servers…") },
+                leadingIcon = { Icon(Icons.Default.Download, null) },
+                onClick = {
+                    menu = false
+                    files.pick { _, bytes -> state.run { it.importServers(bytes) } }
+                },
+                modifier = Modifier.testTag("menu-import"),
+            )
+            HorizontalDivider()
             DropdownMenuItem(
                 text = { Text("Theme…") },
                 leadingIcon = { Icon(state.theme.icon, null) },

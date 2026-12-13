@@ -14,7 +14,7 @@ use vpnsmgr_core::connect_flow::{self, Outcome};
 use vpnsmgr_core::secrets::SecretStore;
 use vpnsmgr_core::session::{self, ServerKind, Session};
 use vpnsmgr_core::spec::{self, Action, Ctx, Field, Input, Page, Target};
-use vpnsmgr_core::{certgen, checks, dashboard, ops, pages, server_form, setup, updates};
+use vpnsmgr_core::{backup, certgen, checks, dashboard, ops, pages, server_form, setup, updates};
 
 /// Output formats of the certificate tool that work on a phone.
 const CERT_FORMATS: &[(u32, &str)] = &[
@@ -142,6 +142,14 @@ enum Then {
     Certgen,
     Ipsec {
         server: Uuid,
+    },
+    /// The file password form for exporting servers.
+    ExportServers,
+    /// Export without a file password, after the warning.
+    ExportServersPlain,
+    /// The file password of a server list being imported.
+    ImportServers {
+        data: Vec<u8>,
     },
 }
 
@@ -1157,6 +1165,7 @@ impl Model {
     /// Runs a step that needs no more input.
     async fn run(&mut self, then: Then) -> Step {
         match then {
+            Then::ExportServersPlain => self.export_file(None),
             Then::Call {
                 server,
                 method,
@@ -1528,6 +1537,31 @@ impl Model {
                         .collect(),
                 })
             }
+            Then::ExportServers => {
+                let password = spec::get_str(&value, "password");
+                if password != spec::get_str(&value, "repeat") {
+                    return Flow::Retry("The two passwords are not the same.".into());
+                }
+                if password.is_empty() {
+                    self.pending = Some(Pending::Confirm(Then::ExportServersPlain));
+                    return Flow::Next(confirm(
+                        "Save without a password?",
+                        "The file will hold every server's password in plain text. Anyone \
+                         who gets the file, or the cloud storage it is kept in, can read them.",
+                        "Save unprotected",
+                        true,
+                    ));
+                }
+                Flow::Next(self.export_file(Some(&password)))
+            }
+            Then::ImportServers { data } => {
+                let password = spec::get_str(&value, "password");
+                match backup::decode(&data, Some(&password)) {
+                    Ok(entries) => Flow::Next(self.import_entries(entries)),
+                    Err(e @ backup::BackupError::WrongPassword) => Flow::Retry(e.to_string()),
+                    Err(e) => Flow::Next(failed(e.to_string())),
+                }
+            }
             other => Flow::Next(self.run(other).await),
         }
     }
@@ -1859,6 +1893,58 @@ impl Model {
             false,
         );
         self.show_form(pf, Then::Certgen)
+    }
+
+    // ----- server list file -----
+
+    /// Asks for a file password, then saves the servers and passwords.
+    pub fn export_servers(&mut self) -> Step {
+        if self.profiles.servers.is_empty() {
+            return failed("There are no servers to export.");
+        }
+        let fields = vec![
+            Field::password("password", "File password").help(
+                "Protects the file, which holds every server's password. There is no way \
+                 to read the file if you forget it. Leave empty to save it unprotected.",
+            ),
+            Field::password("repeat", "Repeat the file password"),
+        ];
+        let pf = plain_form("Export servers", "Export", fields, json!({}), false);
+        self.show_form(pf, Then::ExportServers)
+    }
+
+    fn export_file(&self, password: Option<&str>) -> Step {
+        let entries = backup::entries(&self.profiles.servers, self.store.as_ref());
+        match backup::encode(&entries, password) {
+            Ok(data) => Step::SaveFiles {
+                files: vec![FileOut {
+                    name: backup::file_name_now(),
+                    data,
+                }],
+            },
+            Err(e) => failed(format!("Could not write the file: {e}")),
+        }
+    }
+
+    /// Reads a server list file: asks for its password if it has one.
+    pub fn import_servers(&mut self, data: Vec<u8>) -> Step {
+        if backup::is_encrypted(&data) {
+            let fields = vec![Field::password("password", "File password").required()];
+            let pf = plain_form("Import servers", "Import", fields, json!({}), false);
+            return self.show_form(pf, Then::ImportServers { data });
+        }
+        match backup::decode(&data, None) {
+            Ok(entries) => self.import_entries(entries),
+            Err(e) => failed(e.to_string()),
+        }
+    }
+
+    fn import_entries(&mut self, entries: Vec<backup::Entry>) -> Step {
+        let r = backup::import(&mut self.profiles, entries, self.store.as_ref());
+        match self.save() {
+            Ok(()) => done(r.message(), true),
+            Err(e) => failed(e),
+        }
     }
 
     pub fn about(&self) -> AboutView {
@@ -2356,5 +2442,111 @@ mod tests {
         let names: Vec<_> = files.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["vpn.example.com.cer", "vpn.example.com.key"]);
         assert!(String::from_utf8_lossy(&files[0].data).contains("BEGIN CERTIFICATE"));
+    }
+
+    #[tokio::test]
+    async fn servers_go_to_a_protected_file_and_come_back_on_another_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(MemoryStore::default());
+        let mut p = ServerProfile::new("vpn.example.com");
+        p.name = "Office".into();
+        store.set(p.id, "admin-pw").unwrap();
+        let mut profiles = Profiles::default();
+        profiles.upsert(p.clone());
+        profiles.save(&dir.path().join("a.toml")).unwrap();
+        let mut a = Model::new(
+            dir.path().join("a.toml"),
+            store,
+            tokio::runtime::Handle::current(),
+        );
+
+        // Two different passwords: the form stays open.
+        let Step::Form { form } = a.export_servers() else {
+            panic!()
+        };
+        let mut v = texts(&form);
+        set_text(&mut v, &form, "password", "one");
+        set_text(&mut v, &form, "repeat", "two");
+        let Step::Invalid { form } = a.submit(v).await else {
+            panic!()
+        };
+        assert_eq!(
+            form.error.as_deref(),
+            Some("The two passwords are not the same.")
+        );
+        let mut v = texts(&form);
+        set_text(&mut v, &form, "password", "file-pw");
+        set_text(&mut v, &form, "repeat", "file-pw");
+        let Step::SaveFiles { files } = a.submit(v).await else {
+            panic!()
+        };
+        assert!(files[0].name.ends_with(".vpnsmgr"));
+        let data = files[0].data.clone();
+        assert!(!String::from_utf8_lossy(&data).contains("admin-pw"));
+
+        // The other device: wrong password keeps the form, the right one imports.
+        let store_b = Arc::new(MemoryStore::default());
+        let mut b = Model::new(
+            dir.path().join("b.toml"),
+            store_b.clone(),
+            tokio::runtime::Handle::current(),
+        );
+        let Step::Form { form } = b.import_servers(data) else {
+            panic!()
+        };
+        let mut v = texts(&form);
+        set_text(&mut v, &form, "password", "nope");
+        let Step::Invalid { form } = b.submit(v).await else {
+            panic!()
+        };
+        assert_eq!(
+            form.error.as_deref(),
+            Some("Wrong password, or the file was changed.")
+        );
+        let mut v = texts(&form);
+        set_text(&mut v, &form, "password", "file-pw");
+        let Step::Done { message, .. } = b.submit(v).await else {
+            panic!()
+        };
+        assert_eq!(message, "1 server added.");
+        assert_eq!(b.servers()[0].name, "Office");
+        assert_eq!(store_b.get(p.id).unwrap().as_deref(), Some("admin-pw"));
+        assert_eq!(
+            Profiles::load(&dir.path().join("b.toml"))
+                .unwrap()
+                .servers
+                .len(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unprotected_export_asks_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut profiles = Profiles::default();
+        profiles.upsert(ServerProfile::new("h"));
+        profiles.save(&dir.path().join("a.toml")).unwrap();
+        let mut a = Model::new(
+            dir.path().join("a.toml"),
+            Arc::new(MemoryStore::default()),
+            tokio::runtime::Handle::current(),
+        );
+        let Step::Form { form } = a.export_servers() else {
+            panic!()
+        };
+        let Step::Confirm { dangerous, .. } = a.submit(texts(&form)).await else {
+            panic!()
+        };
+        assert!(dangerous);
+        let Step::SaveFiles { files } = a.answer(true).await else {
+            panic!()
+        };
+        assert!(
+            String::from_utf8_lossy(&files[0].data).starts_with("format = \"vpnsmgr-servers\"")
+        );
+        assert!(matches!(
+            a.import_servers(b"junk".to_vec()),
+            Step::Failed { .. }
+        ));
     }
 }

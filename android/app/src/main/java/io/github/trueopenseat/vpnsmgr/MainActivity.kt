@@ -110,7 +110,7 @@ fun Root(state: AppState) {
     }
 
     when (val s = state.screen) {
-        is Screen.Servers -> ServersScreen(state)
+        is Screen.Servers -> ServersScreen(state, files)
         is Screen.About -> AboutScreen(state)
         is Screen.Scope -> ScopeScreen(state, s.view, files)
         is Screen.Page -> PageScreen(state, s.scope, s.entry, files)

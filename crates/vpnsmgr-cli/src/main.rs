@@ -7,6 +7,7 @@ mod names;
 mod table;
 
 use clap::{Parser, Subcommand};
+use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -114,6 +115,17 @@ pub enum ServersCmd {
     },
     /// Remove a saved server and its saved passwords.
     Remove { name: String },
+    /// Save every server and its saved passwords to a file (as the app's
+    /// "Export servers"). The file password comes from
+    /// VPNSMGR_FILE_PASSWORD or a prompt.
+    Export {
+        file: PathBuf,
+        /// Write the passwords unencrypted.
+        #[arg(long)]
+        no_file_password: bool,
+    },
+    /// Add the servers in a file made by `servers export` or the app.
+    Import { file: PathBuf },
 }
 
 fn main() {

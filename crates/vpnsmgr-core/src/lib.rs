@@ -3,6 +3,7 @@
 //! Easy setup, certificates, smart cards and the saved server list. The
 //! desktop app (`vpnsmgr`) and the command-line tool (`vpnsmgr-cli`) share it.
 
+pub mod backup;
 pub mod certgen;
 pub mod checks;
 pub mod config;

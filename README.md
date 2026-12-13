@@ -83,6 +83,15 @@ Builds for each release are on the
    Credential Manager, macOS Keychain, Secret Service on Linux), never into
    the settings file.
 
+**Export…** (on Android: ⋮ → **Export servers…**) saves every server,
+with its saved passwords, to a `.vpnsmgr` file for another phone or
+computer; **Import…** adds them there. Give the file a password and it is
+encrypted (Argon2id and AES-256-GCM); without one the passwords are in
+plain text, and the app asks before writing it. On Android the file picker
+can save straight to Google Drive or another cloud app. A forgotten file
+password cannot be recovered. To back up a server's own configuration
+(hubs, users, certificates), use its **Configuration file** page instead.
+
 After you connect as the server administrator, the app asks the official
 SoftEther update service whether a newer build exists and shows a banner if
 so. Turn this off under **About…**.
@@ -114,6 +123,8 @@ vpnsmgr-cli -s home --hub VPN show sessions --json
 vpnsmgr-cli -s home do configuration-file save-to-file --out backup.config
 vpnsmgr-cli -s home setup hub=VPN user=bob password=secret securenat=yes
 vpnsmgr-cli -s home call GetServerInfo
+vpnsmgr-cli servers export servers.vpnsmgr      # asks for a file password
+vpnsmgr-cli servers import servers.vpnsmgr
 ```
 
 - `fields PAGE [ACTION]` lists what `set` and `do` accept. A field is named
@@ -125,7 +136,8 @@ vpnsmgr-cli -s home call GetServerInfo
   terminal. Scripts pass `--yes`, and without a terminal the tool refuses
   rather than wait. The same goes for trusting a new server certificate.
 - The password comes from `VPNSMGR_PASSWORD`, the keychain, or a prompt.
-  `VPNSMGR_CONFIG` points at another server list.
+  `VPNSMGR_CONFIG` points at another server list. `VPNSMGR_FILE_PASSWORD`
+  gives the password of an exported server list.
 - `--host HOST [--port P]` connects without saving a server.
 
 ## Project layout

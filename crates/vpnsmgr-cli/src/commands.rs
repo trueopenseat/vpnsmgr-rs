@@ -6,6 +6,7 @@ use crate::table::{pairs, table};
 use crate::{Cli, Command, ServersCmd};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use vpnsmgr_core::backup;
 use vpnsmgr_core::config::{Profiles, ServerProfile};
 use vpnsmgr_core::secrets::KeyringStore;
 use vpnsmgr_core::session::{ServerKind, Session};
@@ -686,5 +687,61 @@ fn servers(cli: &Cli, cmd: &ServersCmd) -> Result<(), String> {
             eprintln!("Removed {}.", p.name);
             Ok(())
         }
+        ServersCmd::Export {
+            file,
+            no_file_password,
+        } => {
+            let password = if *no_file_password {
+                confirm(
+                    cli,
+                    "The file will hold every server's password in plain text. Write it?",
+                )?;
+                None
+            } else {
+                Some(file_password(true)?)
+            };
+            let entries = backup::entries(&profiles.servers, &KeyringStore);
+            let data = backup::encode(&entries, password.as_deref())?;
+            std::fs::write(file, data).map_err(|e| format!("{}: {e}", file.display()))?;
+            eprintln!("Saved {} servers to {}.", entries.len(), file.display());
+            Ok(())
+        }
+        ServersCmd::Import { file } => {
+            let data = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+            let password = if backup::is_encrypted(&data) {
+                Some(file_password(false)?)
+            } else {
+                None
+            };
+            let entries = backup::decode(&data, password.as_deref()).map_err(|e| e.to_string())?;
+            let r = backup::import(&mut profiles, entries, &KeyringStore);
+            save(&profiles)?;
+            eprintln!("{}", r.message());
+            Ok(())
+        }
     }
+}
+
+/// The server list file's password: VPNSMGR_FILE_PASSWORD, else a prompt
+/// (twice for a new file).
+fn file_password(new: bool) -> Result<String, String> {
+    use std::io::IsTerminal;
+    if let Ok(p) = std::env::var("VPNSMGR_FILE_PASSWORD")
+        && !p.is_empty()
+    {
+        return Ok(p);
+    }
+    if !std::io::stdin().is_terminal() {
+        return Err("set VPNSMGR_FILE_PASSWORD (not a terminal to ask on)".into());
+    }
+    let p = rpassword::prompt_password("File password: ").map_err(|e| e.to_string())?;
+    if p.is_empty() {
+        return Err(
+            "no file password given (use --no-file-password to write it unencrypted)".into(),
+        );
+    }
+    if new && rpassword::prompt_password("Repeat it: ").map_err(|e| e.to_string())? != p {
+        return Err("the two passwords are not the same".into());
+    }
+    Ok(p)
 }

@@ -191,6 +191,15 @@ impl Manager {
     pub fn certgen(&self) -> Step {
         self.run(|m, _| m.certgen())
     }
+    /// Saves the servers and their passwords to a file, after asking for a
+    /// file password.
+    pub fn export_servers(&self) -> Step {
+        self.run(|m, _| m.export_servers())
+    }
+    /// Adds the servers in a file made by `export_servers`.
+    pub fn import_servers(&self, data: Vec<u8>) -> Step {
+        self.run(move |m, _| m.import_servers(data))
+    }
     pub fn about(&self) -> AboutView {
         self.run(|m, _| m.about())
     }

@@ -32,6 +32,8 @@ sha2.workspace = true
 rcgen = { version = "0.14.12", features = ["x509-parser"] }
 rsa = { version = "0.9", features = ["pem", "sha2"] }
 p12-keystore = "0.2"
+argon2 = "0.5"
+aes-gcm = "0.10"
 rand = "0.8"
 pkcs8 = { version = "0.10", features = ["encryption", "pem"] }
 time = "0.3"

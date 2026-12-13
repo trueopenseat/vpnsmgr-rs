@@ -26,6 +26,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use uuid::Uuid;
 
+#[path = "app_backup.rs"]
+mod backup_ui;
+
 pub struct AppView {
     profiles: Profiles,
     path: PathBuf,
@@ -745,6 +748,24 @@ impl AppView {
                     .min_h_0()
                     .overflow_y_scroll()
                     .child(list),
+            )
+            .child(
+                h_flex()
+                    .gap_1()
+                    .child(
+                        tool_button(
+                            "export-servers",
+                            "Export…",
+                            !self.profiles.servers.is_empty(),
+                        )
+                        .flex_1()
+                        .on_click(cx.listener(|app, _, w, cx| app.export_servers(w, cx))),
+                    )
+                    .child(
+                        tool_button("import-servers", "Import…", true)
+                            .flex_1()
+                            .on_click(cx.listener(|app, _, w, cx| app.import_servers(w, cx))),
+                    ),
             )
             .child(
                 tool_button("new-cert", "Create certificate…", true)
