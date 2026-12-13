@@ -73,19 +73,20 @@ jobs:
       - name: Live UI test on the emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          # Android 15 forces apps to draw behind the system bars, as on
+          # current phones.
+          api-level: 35
           arch: x86_64
-          target: default
+          target: google_apis
           disable-animations: true
           working-directory: android
           # Kept installed after the run so the test's screenshots can be pulled.
-          # A phone-sized screen with the three-button navigation bar (no
-          # hardware keys), as on many phones: the test checks that buttons
-          # stay above it.
+          # A phone-sized screen with gesture navigation (no hardware keys), as
+          # on many phones: the test checks that buttons stay above the bar.
           pre-emulator-launch-script: |
             printf 'hw.mainKeys=no\nhw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\n' >> ~/.android/avd/test.avd/config.ini
           script: |
-            adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton || true
+            adb shell cmd overlay enable com.android.internal.systemui.navbar.gestural || true
             sleep 5
             ./gradlew connectedDebugAndroidTest -PrustTargets=x86_64 -Pandroid.testInstrumentationRunnerArguments.password=livepw -Pandroid.testInstrumentationRunnerArguments.port=5566 -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true || touch ../test-failed
             adb pull /sdcard/Android/data/io.github.trueopenseat.vpnsmgr/files/screens ../screens || true

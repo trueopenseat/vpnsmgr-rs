@@ -1,6 +1,7 @@
 package io.github.trueopenseat.vpnsmgr
 
 import android.content.Intent
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.Surface
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -90,6 +91,8 @@ fun ServersScreen(state: AppState) {
     }) { mod ->
         Scaffold(
             modifier = mod,
+            // The outer Frame already pads for the system bars.
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             floatingActionButton = {
                 FloatingActionButton(
                     onClick = { state.run { it.editServer(null) } },

@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -43,9 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
@@ -53,6 +51,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The same layout on every Android version (15 and newer force it):
+        // the app draws behind the system bars and pads for them itself.
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val state = (application as VpnsmgrApp).state
         setContent {
@@ -191,11 +192,12 @@ fun DialogHost(state: AppState, files: FilePicker) {
                     state.dialog = null
                 }
             }
-            androidx.compose.ui.window.Dialog(
-                // Back (button or gesture) cancels the form.
-                onDismissRequest = cancel,
-                properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-            ) {
+            // Drawn over the screen in the app's own window, not as a separate
+            // dialog window: some phones don't give dialog windows the size of
+            // the navigation bar, which left Cancel/OK under it.
+            // Back (button or gesture) cancels the form.
+            BackHandler(onBack = cancel)
+            Surface(Modifier.fillMaxSize().testTag("form")) {
                 Scaffold(
                     topBar = {
                         TopAppBar(
@@ -237,7 +239,6 @@ fun DialogHost(state: AppState, files: FilePicker) {
                             }
                         }
                     },
-                    contentWindowInsets = WindowInsets.statusBars,
                 ) { pad ->
                     Column(
                         Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
