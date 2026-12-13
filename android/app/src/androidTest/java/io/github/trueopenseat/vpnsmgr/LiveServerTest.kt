@@ -71,6 +71,19 @@ class LiveServerTest {
         rule.waitForIdle()
     }
 
+    private fun exists(tag: String) = rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+
+    /** Back, again if the first only closed the keyboard, until `done`. */
+    private fun backUntil(done: () -> Boolean) {
+        repeat(3) {
+            if (done()) return
+            pressBack()
+            Thread.sleep(300)
+            rule.waitForIdle()
+        }
+        assertTrue("back did not get there", done())
+    }
+
     @Test
     fun managesALiveServer() {
         val password = args.getString("password")
@@ -84,8 +97,7 @@ class LiveServerTest {
         screenshot("01-server-form")
         assertAboveNavigationBar("form-ok")
         assertAboveNavigationBar("form-cancel")
-        pressBack()
-        rule.waitUntilDoesNotExist(hasTestTag("field-name"), wait)
+        backUntil { !exists("field-name") }
 
         // Add the server.
         rule.onNodeWithTag("add-server").performClick()
@@ -134,8 +146,7 @@ class LiveServerTest {
         rule.waitUntilExactlyOneExists(hasTestTag("save"), wait)
         screenshot("04-settings")
         assertAboveNavigationBar("save")
-        pressBack()
-        rule.waitUntilExactlyOneExists(hasTestTag("pages"), wait)
+        backUntil { exists("pages") }
 
         // A field with the server's virtual hubs to choose from.
         rule.onNodeWithTag("pages").performScrollToNode(hasTestTag("page-IPsec / L2TP"))
@@ -146,11 +157,7 @@ class LiveServerTest {
         screenshot("05-hub-choices")
         rule.onNodeWithTag("pick-L2TP_DefaultHub_str-DEFAULT").performClick()
         rule.waitUntilDoesNotExist(hasTestTag("pick-L2TP_DefaultHub_str-DEFAULT"), wait)
-        // The first back may only close the keyboard.
-        repeat(3) {
-            if (rule.onAllNodes(hasTestTag("pages")).fetchSemanticsNodes().isEmpty()) pressBack()
-        }
-        rule.waitUntilExactlyOneExists(hasTestTag("pages"), wait)
+        backUntil { exists("pages") }
         rule.onNodeWithTag("pages").performScrollToNode(hasTestTag("page-Hubs"))
 
         // A virtual hub, created and deleted.
@@ -167,8 +174,7 @@ class LiveServerTest {
         rule.waitUntilExactlyOneExists(hasTestTag("row-action-Delete"), wait)
         screenshot("08-row-actions")
         // Back closes the sheet; the row is still there.
-        pressBack()
-        rule.waitUntilDoesNotExist(hasTestTag("row-action-Delete"), wait)
+        backUntil { !exists("row-action-Delete") }
         rule.onNodeWithTag("row-$hub").performClick()
         rule.waitUntilExactlyOneExists(hasTestTag("row-action-Delete"), wait)
         rule.onNodeWithTag("row-action-Delete").performClick()
