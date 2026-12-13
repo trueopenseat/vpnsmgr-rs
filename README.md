@@ -22,6 +22,12 @@ manager's features to screens here.
 |---|---|
 | ![Virtual hub](docs/screenshots/hub.png) | ![Easy setup](docs/screenshots/easy-setup.png) |
 
+On Android:
+
+| | | | |
+|---|---|---|---|
+| ![Server](docs/screenshots/android-server.png) | ![Virtual hubs](docs/screenshots/android-hubs.png) | ![Choosing a virtual hub](docs/screenshots/android-choices.png) | ![Dark theme](docs/screenshots/android-dark.png) |
+
 ## Download
 
 Builds for each release are on the
