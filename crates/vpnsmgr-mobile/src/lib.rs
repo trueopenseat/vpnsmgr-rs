@@ -1,4 +1,4 @@
-//! SoftEther VPN Server Manager for Android: the desktop app's screens as
+//! SoftEther Server Manager for Android: the desktop app's screens as
 //! data and steps, exported to Kotlin with UniFFI. Kotlin draws; this crate
 //! decides, using the same page catalog as the desktop app and the
 //! command-line tool.

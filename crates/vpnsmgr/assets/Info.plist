@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleName</key><string>VPN Server Manager</string>
-	<key>CFBundleDisplayName</key><string>SoftEther VPN Server Manager</string>
+	<key>CFBundleName</key><string>SoftEther Server Manager</string>
+	<key>CFBundleDisplayName</key><string>SoftEther Server Manager</string>
 	<key>CFBundleIdentifier</key><string>org.trueopenseat.vpnsmgr</string>
 	<key>CFBundleExecutable</key><string>vpnsmgr</string>
 	<key>CFBundleIconFile</key><string>vpnsmgr.icns</string>

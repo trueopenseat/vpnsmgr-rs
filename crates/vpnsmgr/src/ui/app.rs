@@ -302,7 +302,7 @@ impl AppView {
         self.host.update(cx, |m, cx| {
             m.open(
                 Modal {
-                    title: "About SoftEther VPN Server Manager".into(),
+                    title: "About SoftEther Server Manager".into(),
                     content: super::art::with_picture(crate::art::Art::AboutBox, form.into(), cx),
                     buttons: vec![ModalButton {
                         label: "Close".into(),
@@ -813,7 +813,7 @@ impl AppView {
                     div()
                         .text_xl()
                         .text_color(theme.foreground)
-                        .child("SoftEther VPN Server Manager"),
+                        .child("SoftEther Server Manager"),
                 )
                 .child(
                     div()

@@ -28,7 +28,7 @@ case "$target" in
     out="$dist/$name.tar.gz"
     ;;
   *apple*)
-    app="$work/$name/VPN Server Manager.app"
+    app="$work/$name/SoftEther Server Manager.app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
     cp "$bin_dir/vpnsmgr" "$app/Contents/MacOS/"
     # The command-line tool sits next to the app, to copy onto the PATH.

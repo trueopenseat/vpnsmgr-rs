@@ -1,6 +1,6 @@
-# vpnsmgr-rs
+# SoftEther Server Manager
 
-A cross-platform **SoftEther VPN Server Manager** for Windows, Linux, macOS
+A cross-platform **SoftEther Server Manager** for Windows, Linux, macOS
 and Android, written in Rust with [gpui](https://gpui-kit.com) (Jetpack
 Compose on Android). It manages `vpnserver` and
 `vpnbridge` through the server's built-in JSON-RPC API and covers everything
@@ -48,7 +48,7 @@ Builds for each release are on the
 - **Linux:** unpack and run `vpnsmgr`. To get a menu entry, copy
   `org.trueopenseat.vpnsmgr.desktop` to `~/.local/share/applications/` and
   the `.png` to `~/.local/share/icons/`, with `vpnsmgr` on your `PATH`.
-- **macOS:** unpack and move *VPN Server Manager.app* to Applications. The
+- **macOS:** unpack and move *SoftEther Server Manager.app* to Applications. The
   app is not notarized, so the first time, right-click it and choose
   **Open**.
 - **Android:** open the `.apk` on the phone and allow installing apps

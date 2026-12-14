@@ -1,6 +1,6 @@
 [package]
 name = "vpnsmgr-core"
-description = "SoftEther VPN Server Manager logic: every screen as data, Easy setup, certificates, saved servers"
+description = "SoftEther Server Manager logic: every screen as data, Easy setup, certificates, saved servers"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

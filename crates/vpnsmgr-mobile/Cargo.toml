@@ -1,6 +1,6 @@
 [package]
 name = "vpnsmgr-mobile"
-description = "SoftEther VPN Server Manager screens as data, for the Android app"
+description = "SoftEther Server Manager screens as data, for the Android app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -21,7 +21,7 @@ fn main() {
             gpui_kit::init(cx);
             let options = WindowOptions {
                 titlebar: Some(TitlebarOptions {
-                    title: Some("SoftEther VPN Server Manager".into()),
+                    title: Some("SoftEther Server Manager".into()),
                     ..Default::default()
                 }),
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(

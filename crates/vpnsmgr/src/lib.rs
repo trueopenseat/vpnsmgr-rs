@@ -1,4 +1,4 @@
-//! SoftEther VPN Server Manager: the desktop app's views and artwork, on
+//! SoftEther Server Manager: the desktop app's views and artwork, on
 //! top of `vpnsmgr-core`.
 
 // The core's modules, under the paths the views have always used.

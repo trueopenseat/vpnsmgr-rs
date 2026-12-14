@@ -1,4 +1,4 @@
-//! SoftEther VPN Server Manager without the window: every screen of the
+//! SoftEther Server Manager without the window: every screen of the
 //! manager as data (the page catalog), the logic that loads and saves them,
 //! Easy setup, certificates, smart cards and the saved server list. The
 //! desktop app (`vpnsmgr`) and the command-line tool (`vpnsmgr-cli`) share it.

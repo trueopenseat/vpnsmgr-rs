@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=SoftEther VPN Server Manager
+Name=SoftEther Server Manager
 Comment=Manage SoftEther VPN Server and Bridge
 Exec=vpnsmgr
 Icon=org.trueopenseat.vpnsmgr

@@ -79,7 +79,7 @@ fun ServersScreen(state: AppState, files: FilePicker) {
     LaunchedEffect(state.serversVersion) { state.load({ it.servers() }) { servers = it } }
     var menu by remember { mutableStateOf(false) }
     var themeDialog by remember { mutableStateOf(false) }
-    Frame(state, "VPN Server Manager", actions = {
+    Frame(state, "SoftEther Server Manager", actions = {
         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("Create certificate…") }, leadingIcon = { Icon(actionIcon("certificate"), null) }, onClick = {
@@ -200,7 +200,7 @@ fun AboutScreen(state: AppState) {
     LaunchedEffect(Unit) { state.load({ it.about() }) { about = it } }
     Frame(state, "About") { mod ->
         Column(mod.verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Text("SoftEther VPN Server Manager for Android", style = MaterialTheme.typography.titleMedium)
+            Text("SoftEther Server Manager for Android", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.padding(4.dp))
             about?.rows?.forEach { r ->
                 Text(r.label, style = MaterialTheme.typography.labelMedium)

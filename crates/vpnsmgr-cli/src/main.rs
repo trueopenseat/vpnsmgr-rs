@@ -1,4 +1,4 @@
-//! `vpnsmgr-cli`: SoftEther VPN Server Manager on the command line. Its page
+//! `vpnsmgr-cli`: SoftEther Server Manager on the command line. Its page
 //! commands come from the same catalog as the desktop app's screens.
 
 mod commands;
@@ -13,8 +13,8 @@ use std::path::PathBuf;
 #[command(
     name = "vpnsmgr-cli",
     version,
-    about = "SoftEther VPN Server Manager on the command line",
-    long_about = "SoftEther VPN Server Manager on the command line.\n\n\
+    about = "SoftEther Server Manager on the command line",
+    long_about = "SoftEther Server Manager on the command line.\n\n\
         Every screen of the desktop app is a PAGE here: `pages` lists them, `show` reads \
         one, `set` changes a settings page and `do` runs a page's buttons. Names are the \
         app's, in any case, with spaces or dashes (\"Local bridges\", local-bridges).\n\n\

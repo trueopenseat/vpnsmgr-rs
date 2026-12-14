@@ -80,9 +80,9 @@ pub enum BackupError {
     NeedsPassword,
     #[error("Wrong password, or the file was changed.")]
     WrongPassword,
-    #[error("This is not a server list file from VPN Server Manager ({0}).")]
+    #[error("This is not a server list file from SoftEther Server Manager ({0}).")]
     NotABackup(String),
-    #[error("This server list file is from a newer version of VPN Server Manager.")]
+    #[error("This server list file is from a newer version of SoftEther Server Manager.")]
     TooNew,
 }
 
