@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/softether-api", "crates/vpnsmgr-core", "crates/vpnsmgr", "crates/vpnsmgr-cli", "crates/vpnsmgr-mobile", "tools/codegen"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.3"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/trueopenseat/vpnsmgr-rs"

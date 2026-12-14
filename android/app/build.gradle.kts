@@ -18,7 +18,7 @@ val buildRust by tasks.registering(Exec::class) {
     workingDir = repo
     val args = mutableListOf("cargo", "ndk")
     rustTargets.forEach { args += listOf("-t", it) }
-    args += listOf("-o", jniDir.get().asFile.path, "build", "-p", "vpnsmgr-mobile", "--lib", "--release")
+    args += listOf("-o", jniDir.get().asFile.path, "build", "--locked", "-p", "vpnsmgr-mobile", "--lib", "--release")
     commandLine(args)
     inputs.dir(File(repo, "crates"))
     inputs.file(File(repo, "Cargo.lock"))
@@ -35,7 +35,7 @@ val generateBindings by tasks.registering(Exec::class) {
     }
     commandLine(
         "sh", "-c",
-        "cargo build -q -p vpnsmgr-mobile --lib && cargo run -q -p vpnsmgr-mobile --bin uniffi-bindgen -- " +
+        "cargo build -q --locked -p vpnsmgr-mobile --lib && cargo run -q --locked -p vpnsmgr-mobile --bin uniffi-bindgen -- " +
             "generate --no-format --library target/debug/$hostLib --language kotlin --out-dir " +
             bindingsDir.get().asFile.path,
     )
@@ -44,7 +44,8 @@ val generateBindings by tasks.registering(Exec::class) {
 }
 
 // Release signing from environment variables (see the README); without
-// them the release APK is signed with the debug key.
+// them the release APK is unsigned (F-Droid builds it that way and signs
+// or verifies it itself). Never fall back to the debug key.
 val signing = Properties().apply {
     System.getenv("VPNSMGR_KEYSTORE")?.let { put("store", it) }
     System.getenv("VPNSMGR_KEYSTORE_PASSWORD")?.let { put("password", it) }
@@ -54,17 +55,20 @@ val signing = Properties().apply {
 android {
     namespace = "io.github.trueopenseat.vpnsmgr"
     compileSdk = 35
+    // Pinned for reproducible builds; keep in sync with CI and docs/FDROID.md.
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "io.github.trueopenseat.vpnsmgr"
         minSdk = 26
         targetSdk = 35
-        // -PappVersion=1.2.3 (the release workflow passes the tag's version).
-        val appVersion = (findProperty("appVersion") as String?) ?: "0.1.0"
-        val (major, minor, patch) = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(appVersion)
-            ?.destructured?.toList()?.map { it.toInt() } ?: listOf(0, 0, 1)
-        versionCode = maxOf(1, major * 10000 + minor * 100 + patch)
-        versionName = appVersion
+        // Literal version, bumped by hand each release (docs/FDROID.md):
+        // F-Droid's checkupdates regex-reads these lines and never runs
+        // Gradle. versionCode = major*10000 + minor*100 + patch
+        // (0.1.2 -> 102, 0.1.3 -> 103), always increasing. The release
+        // workflow fails if the tag does not match versionName.
+        versionCode = 103
+        versionName = "0.1.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The live UI test reads these from -Pandroid.testInstrumentationRunnerArguments.*.
     }
@@ -83,7 +87,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -102,6 +106,12 @@ android {
     }
     packaging {
         jniLibs.useLegacyPackaging = false
+    }
+    // No dependency metadata blob in the APK: it embeds build-specific
+    // data and breaks reproducible-build verification.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 }
 
