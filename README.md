@@ -92,9 +92,12 @@ can save straight to Google Drive or another cloud app. A forgotten file
 password cannot be recovered. To back up a server's own configuration
 (hubs, users, certificates), use its **Configuration file** page instead.
 
-After you connect as the server administrator, the app asks the official
-SoftEther update service whether a newer build exists and shows a banner if
-so. Turn this off under **About…**.
+Update checks are **off by default**. If you turn on **Check for newer
+server builds** under **About…**, then after you connect as the server
+administrator the app asks the official SoftEther update service
+(`update-check.softether-network.net`) whether a newer build exists, sending
+that server's hostname, and shows a banner if so. With the setting off, no
+such request is made.
 
 The official manager's icons and pictures (SoftEther VPN, Apache License
 2.0) are shown by default; turn them off with **Show icons and pictures** on

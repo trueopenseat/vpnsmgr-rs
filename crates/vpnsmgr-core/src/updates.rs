@@ -76,7 +76,9 @@ mod tests {
     fn dismissed_builds_stay_quiet_until_a_newer_one() {
         let t = Target::new("softether", "", 9000, false, "h").unwrap();
         let mut p = Profiles::default();
-        assert!(p.check_updates, "checks are on by default");
+        assert!(!p.check_updates, "checks are opt-in");
+        assert!(!should_tell(&p, &t, &found(9100)));
+        p.check_updates = true;
         assert!(should_tell(&p, &t, &found(9100)));
         p.ignored_updates.insert(t.key(), 9100);
         assert!(!should_tell(&p, &t, &found(9100)));

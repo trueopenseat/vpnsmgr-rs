@@ -208,7 +208,7 @@ fun AboutScreen(state: AppState) {
             }
             about?.let { a ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Check connected servers for newer builds", modifier = Modifier.weight(1f))
+                    Text("Check for newer server builds (sends the server hostname to SoftEther's update service)", modifier = Modifier.weight(1f))
                     Switch(checked = a.checkUpdates, onCheckedChange = { on ->
                         state.load({ it.setCheckUpdates(on); it.about() }) { about = it }
                     })

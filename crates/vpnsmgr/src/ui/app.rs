@@ -281,7 +281,10 @@ impl AppView {
             Field::read_only("source", "Counterpart of"),
             Field::read_only("independent", "Independent project"),
             Field::read_only("artwork", "Icons and pictures"),
-            Field::bool("check_updates", "Check connected servers for newer builds"),
+            Field::bool(
+                "check_updates",
+                "Check for newer server builds (sends the server hostname to SoftEther's update service)",
+            ),
             Field::bool(
                 "show_pictures",
                 "Show icons and pictures like the official manager",

@@ -99,8 +99,12 @@ impl ServerProfile {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profiles {
-    /// Look for newer builds of connected servers, as the official manager does.
-    #[serde(default = "yes")]
+    /// Ask SoftEther's update service about newer builds of connected
+    /// servers. Opt-in: the request sends the server's hostname to
+    /// update-check.softether-network.net, so it stays off until the user
+    /// turns it on. The serialized name changed when this became opt-in, so
+    /// configs written while it defaulted on do not count as consent.
+    #[serde(default, rename = "check_updates_opt_in")]
     pub check_updates: bool,
     /// Builds the user said not to remind about, by update target key.
     #[serde(default)]
@@ -121,7 +125,7 @@ pub struct Profiles {
 impl Default for Profiles {
     fn default() -> Self {
         Profiles {
-            check_updates: true,
+            check_updates: false,
             show_pictures: true,
             ignored_updates: Default::default(),
             smartcard_module: String::new(),
@@ -134,8 +138,14 @@ impl Default for Profiles {
 impl Profiles {
     pub fn load(path: &Path) -> std::io::Result<Profiles> {
         match std::fs::read_to_string(path) {
-            Ok(text) => toml::from_str(&text)
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
+            Ok(text) => {
+                let mut p: Profiles = toml::from_str(&text)
+                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+                // Pre-opt-in configs may carry check_updates = true written
+                // by the old default; it is not consent, so drop it.
+                p.extra.remove("check_updates");
+                Ok(p)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Profiles::default()),
             Err(e) => Err(e),
         }
@@ -274,16 +284,28 @@ mod tests {
     }
 
     #[test]
-    fn update_settings_default_on_and_round_trip() {
+    fn update_settings_default_off_and_round_trip() {
         let p: Profiles = toml::from_str("").unwrap();
-        assert!(p.check_updates);
+        assert!(!p.check_updates, "update checks are opt-in");
         assert!(p.show_pictures, "pictures are on by default");
         let mut p = p;
-        p.check_updates = false;
+        p.check_updates = true;
         p.ignored_updates
             .insert("softether/vpnserver@h".into(), 9900);
         let back: Profiles = toml::from_str(&toml::to_string(&p).unwrap()).unwrap();
         assert_eq!(back, p);
+    }
+
+    #[test]
+    fn legacy_default_on_update_setting_is_not_consent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("servers.toml");
+        std::fs::write(&path, "check_updates = true\n").unwrap();
+        let p = Profiles::load(&path).unwrap();
+        assert!(!p.check_updates);
+        p.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("check_updates = true"), "{text}");
     }
 
     #[test]
