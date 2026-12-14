@@ -69,13 +69,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: android
-      - run: cargo install cargo-ndk --locked
+      - run: cargo install cargo-ndk --locked --version 4.1.2
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-      # The runner's newest NDK; a shell variable, not in the env context.
-      - run: echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+      # Pinned NDK (r28c), matching ndkVersion in android/app/build.gradle.kts.
+      - run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
       - name: Version
         id: v
         shell: bash
@@ -84,7 +86,7 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
       # Signed with the release key when the repository has it as secrets
       # (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS),
-      # else with a debug key.
+      # else left unsigned.
       - name: Release key
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -97,13 +99,22 @@ jobs:
               echo "VPNSMGR_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
               echo "VPNSMGR_KEY_ALIAS=$KEY_ALIAS"; } >> "$GITHUB_ENV"
           fi
+      - name: Tag matches the literal versionName
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          literal=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' android/app/build.gradle.kts | head -1)
+          if [ "$literal" != "${{ steps.v.outputs.version }}" ]; then
+            echo "tag v${{ steps.v.outputs.version }} != versionName $literal in android/app/build.gradle.kts; bump the literals (and Cargo.toml) before tagging" >&2
+            exit 1
+          fi
       - name: Build
         working-directory: android
-        run: ./gradlew assembleRelease -PappVersion=${{ steps.v.outputs.version }}
+        run: ./gradlew assembleRelease
       - name: Package
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/release/app-release.apk "dist/vpnsmgr-${{ steps.v.outputs.version }}-android.apk"
+          apk=$(ls android/app/build/outputs/apk/release/app-release*.apk | head -1)
+          cp "$apk" "dist/vpnsmgr-${{ steps.v.outputs.version }}-android.apk"
       - uses: actions/upload-artifact@v5
         with:
           name: vpnsmgr-android
