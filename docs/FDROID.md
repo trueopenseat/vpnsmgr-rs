@@ -67,7 +67,9 @@ is packaging plus three substantive issues below.
   - UniFFI bindgen does a host `cargo build` + `cargo run` — needs a host
     linker (`build-essential` via `sudo:`).
   - ~~Add `--locked` to cargo invocations~~ — done 2026-12-14.
-  - ~~`rust-toolchain.toml` requests rustfmt+clippy; drop them~~ — done.
+  - `rust-toolchain.toml` requests rustfmt+clippy: kept, because CI runs
+    `cargo fmt --check` and clippy; the F-Droid recipe's
+    `rustup-init --profile minimal` overrides components anyway.
   - ~~Pin cargo-ndk~~ — pinned to 4.1.2 in CI; use the same in the recipe.
   - ~~Pin the NDK~~ — r28c (`28.2.13676358`) in Gradle `ndkVersion` and CI;
     use `ndk: r28c` in the recipe.
@@ -101,8 +103,8 @@ so updates from the own repo and from GitHub releases are interchangeable.
 
 Cheap reproducibility steps landed with this decision: unsigned fallback
 instead of debug-signing, `--locked` cargo invocations, cargo-ndk 4.1.2
-and NDK r28c pinned in CI and Gradle, rustfmt/clippy dropped from the
-toolchain pin, `dependenciesInfo` excluded from the APK. Still open:
+and NDK r28c pinned in Gradle (CI workflow pin pending `workflow`
+scope), `dependenciesInfo` excluded from the APK. Still open:
 path remapping, `SOURCE_DATE_EPOCH`, and a reference build in the
 F-Droid buildserver container to prove byte-identity.
 
@@ -146,7 +148,8 @@ with a clear README warning if it does not converge.
 1. ~~Update check opt-in/default-off~~ — done 2026-12-14, all platforms.
 2. ~~Literal versionName/versionCode~~ — done (0.1.3 / 103).
 3. ~~Unsigned release build when no keystore env~~ — done.
-4. ~~Pin NDK and cargo-ndk; `--locked`; trim toolchain pin~~ — done;
+4. ~~Pin NDK and cargo-ndk; `--locked`~~ — done in Gradle; CI workflow
+   pins prepared but unpushed (token lacks `workflow` scope);
    still consider AGP/Gradle/Kotlin bump for JDK 21.
 5. Reproducible: `dependenciesInfo` off (done); path remapping and
    reference build in the buildserver container still open.
