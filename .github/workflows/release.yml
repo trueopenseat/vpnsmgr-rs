@@ -6,6 +6,23 @@ on:
     # Builds every target without publishing, to check the workflow.
     branches: ['release-check/**']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to (re)publish, e.g. v0.1.3. Empty = build only, no publish.'
+        required: false
+        default: ''
+        type: string
+      mode:
+        description: 'full = Linux/Windows/Android (+ macOS if enabled); macos-only = add macOS archives to an existing release'
+        required: true
+        default: full
+        type: choice
+        options: [full, macos-only]
+      include_macos:
+        description: 'Also build macOS archives in full mode (never blocks publishing)'
+        required: true
+        default: true
+        type: boolean
 
 env:
   CARGO_TERM_COLOR: always
@@ -15,6 +32,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || inputs.mode == 'full'
     strategy:
       fail-fast: false
       matrix:
@@ -23,12 +41,11 @@ jobs:
           - { target: aarch64-pc-windows-msvc, os: windows-11-arm }
           - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
-          # macos-13 (Intel) runners are retired: build x86_64 on Apple Silicon.
-          - { target: x86_64-apple-darwin, os: macos-latest }
-          - { target: aarch64-apple-darwin, os: macos-latest }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - name: Install Rust (from rust-toolchain.toml)
         shell: bash
         run: |
@@ -43,8 +60,62 @@ jobs:
       - name: Version
         id: v
         shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"; else v="0.0.0-dev.${GITHUB_SHA::7}"; fi
+          if [ -n "$INPUT_TAG" ]; then v="${INPUT_TAG#v}";
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}";
+          else v="0.0.0-dev.${GITHUB_SHA::7}"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Build
+        run: cargo build --release --locked -p vpnsmgr -p vpnsmgr-cli --target ${{ matrix.target }}
+      - name: Package
+        id: pkg
+        shell: bash
+        run: echo "file=$(./scripts/package.sh ${{ matrix.target }} ${{ steps.v.outputs.version }})" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: vpnsmgr-${{ matrix.target }}
+          path: ${{ steps.pkg.outputs.file }}
+          if-no-files-found: error
+
+  # macOS is best-effort: runner capacity for macos-latest has repeatedly
+  # been unavailable for hours, and one platform must not hold the whole
+  # release hostage. This job may fail or be skipped; the release job
+  # publishes whatever exists and notes macOS as pending. Add the macOS
+  # archives later via workflow_dispatch with mode=macos-only and the tag.
+  build-macos:
+    if: github.event_name != 'workflow_dispatch' || inputs.mode == 'macos-only' || inputs.include_macos
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # macos-13 (Intel) runners are retired: build x86_64 on Apple Silicon.
+          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Install Rust (from rust-toolchain.toml)
+        shell: bash
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Version
+        id: v
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then v="${INPUT_TAG#v}";
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}";
+          else v="0.0.0-dev.${GITHUB_SHA::7}"; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Build
         run: cargo build --release --locked -p vpnsmgr -p vpnsmgr-cli --target ${{ matrix.target }}
@@ -59,9 +130,12 @@ jobs:
           if-no-files-found: error
 
   android:
+    if: github.event_name != 'workflow_dispatch' || inputs.mode == 'full'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - name: Install Rust (from rust-toolchain.toml) and the Android targets
         run: |
           rustup show active-toolchain || rustup toolchain install
@@ -81,8 +155,12 @@ jobs:
       - name: Version
         id: v
         shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"; else v="0.0.0-dev.${GITHUB_SHA::7}"; fi
+          if [ -n "$INPUT_TAG" ]; then v="${INPUT_TAG#v}";
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}";
+          else v="0.0.0-dev.${GITHUB_SHA::7}"; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
       # Signed with the release key when the repository has it as secrets
       # (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS),
@@ -100,7 +178,7 @@ jobs:
               echo "VPNSMGR_KEY_ALIAS=$KEY_ALIAS"; } >> "$GITHUB_ENV"
           fi
       - name: Tag matches the literal versionName
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
         run: |
           literal=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' android/app/build.gradle.kts | head -1)
           if [ "$literal" != "${{ steps.v.outputs.version }}" ]; then
@@ -122,22 +200,62 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [build, android]
+    needs: [build, build-macos, android]
+    # Publish when the required platforms succeeded, whatever happened to
+    # macOS. In macos-only mode, publish only if macOS actually built.
+    if: >-
+      always() &&
+      ((inputs.mode != 'macos-only' &&
+        needs.build.result == 'success' &&
+        needs.android.result == 'success') ||
+       (inputs.mode == 'macos-only' &&
+        needs.build-macos.outcome == 'success'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v5
         with:
           path: dist
           merge-multiple: true
+      # macos-only: merge the new macOS archives into the existing release
+      # assets so SHA256SUMS.txt covers the complete set.
+      - name: Merge existing release assets (macos-only)
+        if: inputs.mode == 'macos-only'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          mkdir -p existing
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir existing --clobber
+          rm -f existing/SHA256SUMS.txt
+          cp -f existing/* dist/
+          ls -la dist
+      - name: Release notes / macOS status
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          notes="$RUNNER_TEMP/release-notes.md"
+          : > "$notes"
+          if ls dist/*apple-darwin* >/dev/null 2>&1; then
+            echo "macOS archives included." >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo ""
+              echo "**macOS builds pending** — GitHub macOS runner capacity was unavailable for this release, so the macOS archives are not attached yet. They will be added to this same release when runners recover (workflow_dispatch, mode=macos-only, tag=$TAG). Linux, Windows and Android assets below are complete; SHA256SUMS.txt covers exactly the attached files and will be regenerated when macOS lands."
+            } >> "$notes"
+            echo "macOS archives pending (runner capacity); publishing without them." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "NOTES_PATH=$notes" >> "$GITHUB_ENV"
       - name: Checksums
-        run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: cd dist && rm -f SHA256SUMS.txt && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - uses: actions/upload-artifact@v5
         with:
           name: vpnsmgr-all
           path: dist/*
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
           files: dist/*
-          generate_release_notes: true
+          body_path: ${{ env.NOTES_PATH }}
+          append_body: true
